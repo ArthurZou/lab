@@ -193,5 +193,111 @@ test('配置错误：weights 含原型链同名未知 key（toString）', functi
   assert.throws(function(){ CubeCore.buildModel(cfg); }, /weights/);
 });
 
+test('colorAt：端点等于 STOPS 首尾，0.5 落在中段，越界钳制', function(){
+  assert.strictEqual(CubeCore.colorAt(0), 'rgb(30,51,88)');
+  assert.strictEqual(CubeCore.colorAt(1), 'rgb(242,128,60)');
+  assert.strictEqual(CubeCore.colorAt(0.5), 'rgb(107,194,166)');
+  assert.strictEqual(CubeCore.colorAt(-1), CubeCore.colorAt(0));
+  assert.strictEqual(CubeCore.colorAt(2), CubeCore.colorAt(1));
+  assert.strictEqual(CubeCore.STOPS.length, 6);
+});
+
+test('相对映射：color/radius/compositeT 随综合分范围线性变化', function(){
+  const m = CubeCore.buildModel(baseConfig());
+  approx(m.items[0].compositeT, 0);
+  approx(m.items[0].radius, 0.13);
+  assert.strictEqual(m.items[0].color, CubeCore.colorAt(0));
+  approx(m.items[2].compositeT, 1);
+  approx(m.items[2].radius, 0.27);
+  assert.strictEqual(m.items[2].color, CubeCore.colorAt(1));
+  approx(m.items[1].compositeT, 1 / 3);
+  approx(m.items[1].radius, 0.13 + 0.14 / 3);
+});
+
+test('相对映射：全部综合分相等时取 t=0.5、半径 0.20', function(){
+  const flat = CubeCore.buildModel(baseConfig({ items: [
+    { name: 'X', a: 1, b: 1, c: 1 },
+    { name: 'Y', a: 1, b: 1, c: 1 },
+  ]}));
+  approx(flat.items[0].compositeT, 0.5);
+  approx(flat.items[1].compositeT, 0.5);
+  approx(flat.items[0].radius, 0.20);
+  assert.strictEqual(flat.items[0].color, CubeCore.colorAt(0.5));
+});
+
+test('刻度：5 个、score 0..100、high 轴原始值递增且端点等于 min/max', function(){
+  const m = CubeCore.buildModel(baseConfig());
+  const axisA = m.axes[0];
+  assert.strictEqual(axisA.ticks.length, 5);
+  assert.deepStrictEqual(axisA.ticks.map(function(t){ return t.score; }), [0, 25, 50, 75, 100]);
+  approx(axisA.ticks[0].raw, 10);
+  approx(axisA.ticks[2].raw, 20);
+  approx(axisA.ticks[4].raw, 30);
+  for (let i = 1; i < 5; i++) assert.ok(axisA.ticks[i].raw > axisA.ticks[i - 1].raw);
+  assert.deepStrictEqual(axisA.ticks.map(function(t){ return t.text; }), ['10', '15', '20', '25', '30']);
+  assert.strictEqual(axisA.min, 10);
+  assert.strictEqual(axisA.max, 30);
+});
+
+test('刻度：low 轴原始值递减且端点等于 max/min', function(){
+  const m = CubeCore.buildModel(baseConfig());
+  const axisB = m.axes[1];
+  approx(axisB.ticks[0].raw, 5);
+  approx(axisB.ticks[4].raw, 1);
+  for (let i = 1; i < 5; i++) assert.ok(axisB.ticks[i].raw < axisB.ticks[i - 1].raw);
+  assert.deepStrictEqual(axisB.ticks.map(function(t){ return t.text; }), ['5', '4', '3', '2', '1']);
+});
+
+test('刻度文字：小数步长自动取位，互不相同且无长尾浮点', function(){
+  const m = CubeCore.buildModel(baseConfig({ items: [
+    { name: 'A', a: 1, b: 1, c: 0 },
+    { name: 'B', a: 4, b: 1, c: 1 },
+  ]}));
+  const texts = m.axes[0].ticks.map(function(t){ return t.text; });
+  assert.strictEqual(new Set(texts).size, 5);
+  texts.forEach(function(t){ assert.ok(/^\d+(\.\d{1,2})?$/.test(t), 'bad tick text: ' + t); });
+});
+
+test('刻度：等值轴 5 个刻度都显示该值', function(){
+  const m = CubeCore.buildModel(baseConfig({ items: [
+    { name: 'A', a: 2.5, b: 1, c: 0 },
+    { name: 'B', a: 2.5, b: 2, c: 1 },
+  ]}));
+  assert.deepStrictEqual(m.axes[0].ticks.map(function(t){ return t.text; }), ['2.5', '2.5', '2.5', '2.5', '2.5']);
+  assert.strictEqual(m.axes[0].min, 2.5);
+  assert.strictEqual(m.axes[0].max, 2.5);
+});
+
+test('formatRaw：整数去 .0，小数最多 2 位去尾随 0', function(){
+  assert.strictEqual(CubeCore.formatRaw(3), '3');
+  assert.strictEqual(CubeCore.formatRaw(3.10), '3.1');
+  assert.strictEqual(CubeCore.formatRaw(3.14159), '3.14');
+  assert.strictEqual(CubeCore.formatRaw(3.0000000001), '3');
+});
+
+test('tickText 辅助导出可用', function(){
+  assert.strictEqual(CubeCore.tickText(1.75, 1), '1.8');
+  assert.strictEqual(CubeCore.tickText(2, 0), '2');
+});
+
+test('轴方向文案：high/low 与单位拼接', function(){
+  const m = CubeCore.buildModel(baseConfig());
+  assert.strictEqual(m.axes[0].directionText, '越高越好');
+  assert.strictEqual(m.axes[0].subText, '越高越好 · u');
+  assert.strictEqual(m.axes[1].directionText, '越低越好');
+  assert.strictEqual(m.axes[1].subText, '越低越好');
+});
+
+test('轴默认颜色与默认 legendTop / showLabels / subtitle / note', function(){
+  const m = CubeCore.buildModel(baseConfig());
+  assert.strictEqual(m.axes[0].color, '#8fd36b');
+  assert.strictEqual(m.axes[1].color, '#46b0e0');
+  assert.strictEqual(m.axes[2].color, '#f2c744');
+  assert.strictEqual(m.legendTop, 6);
+  assert.strictEqual(m.showLabels, 'hover');
+  assert.strictEqual(m.subtitle, '');
+  assert.strictEqual(m.note, '');
+});
+
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 if (failed) process.exit(1);

@@ -6,6 +6,8 @@
 
   var L = 4;
   var DEFAULT_COLORS = ['#8fd36b', '#46b0e0', '#f2c744'];
+  var RADIUS_MIN = 0.13, RADIUS_MAX = 0.27;
+  var STOPS = [[30,51,88],[47,127,208],[70,176,224],[143,211,107],[242,199,68],[242,128,60]];
 
   function isObject(v){ return v !== null && typeof v === 'object' && !Array.isArray(v); }
   function isFiniteNumber(v){ return typeof v === 'number' && Number.isFinite(v); }
@@ -85,6 +87,37 @@
     return '';
   }
 
+  function colorAt(t){
+    t = Math.max(0, Math.min(1, t));
+    var i = t * (STOPS.length - 1);
+    var a = Math.floor(i);
+    var b = Math.min(a + 1, STOPS.length - 1);
+    var f = i - a;
+    var c = STOPS[a].map(function(x, k){ return Math.round(x + (STOPS[b][k] - x) * f); });
+    return 'rgb(' + c.join(',') + ')';
+  }
+
+  function formatRaw(v){
+    return String(Number(v.toFixed(2)));
+  }
+
+  function tickText(raw, decimals){
+    return raw.toFixed(decimals);
+  }
+
+  function pickDecimals(values){
+    for (var d = 0; d <= 2; d++){
+      var seen = {}, ok = true;
+      for (var i = 0; i < values.length; i++){
+        var s = values[i].toFixed(d);
+        if (seen[s]){ ok = false; break; }
+        seen[s] = true;
+      }
+      if (ok) return d;
+    }
+    return 2;
+  }
+
   function buildModel(config){
     validateConfig(config);
     var axesCfg = resolveAxes(config);
@@ -144,8 +177,33 @@
     order.sort(function(i, j){ return (items[j].composite - items[i].composite) || (i - j); });
     order.forEach(function(itemIdx, pos){ items[itemIdx].rank = pos + 1; });
 
+    items.forEach(function(it){
+      it.compositeT = cMax === cMin ? 0.5 : (it.composite - cMin) / (cMax - cMin);
+      it.color = colorAt(it.compositeT);
+      it.radius = RADIUS_MIN + it.compositeT * (RADIUS_MAX - RADIUS_MIN);
+    });
+
     var axes = axesCfg.map(function(a){
-      return { key: a.key, label: a.label, unit: a.unit, better: a.better, color: a.color };
+      var rg = ranges[a.key];
+      var flat = rg.max === rg.min;
+      var scores = [0, 25, 50, 75, 100];
+      var rawTicks = scores.map(function(score){
+        return flat ? rg.min : (a.better === 'low'
+          ? rg.max - (rg.max - rg.min) * score / 100
+          : rg.min + (rg.max - rg.min) * score / 100);
+      });
+      var decimals = flat ? 0 : pickDecimals(rawTicks);
+      var ticks = rawTicks.map(function(raw, i){
+        return { score: scores[i], raw: raw, text: flat ? formatRaw(raw) : tickText(raw, decimals) };
+      });
+      var directionText = a.better === 'low' ? '越低越好' : '越高越好';
+      return {
+        key: a.key, label: a.label, unit: a.unit, better: a.better, color: a.color,
+        min: rg.min, max: rg.max,
+        directionText: directionText,
+        subText: directionText + (a.unit ? ' · ' + a.unit : ''),
+        ticks: ticks,
+      };
     });
 
     return {
@@ -165,5 +223,9 @@
   return {
     validateConfig: validateConfig,
     buildModel: buildModel,
+    STOPS: STOPS,
+    colorAt: colorAt,
+    formatRaw: formatRaw,
+    tickText: tickText,
   };
 });
