@@ -190,6 +190,9 @@ test('city 页：页面骨架引用与 cube 页一致（file:// 可打开）', f
   const cubeHtml = fs.readFileSync(path.join(__dirname, '..', 'cube', 'index.html'), 'utf8');
   assert.deepStrictEqual(assets(cityHtml), assets(cubeHtml));
 });
+
+console.log('\n' + passed + ' passed, ' + failed + ' failed');
+if (failed) process.exit(1);
 ```
 
 - [ ] **Step 2: 运行测试确认失败**
