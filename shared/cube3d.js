@@ -409,6 +409,7 @@
     btnReset.textContent = '复位视角';
     btnAuto.onclick = function(){
       userPaused = !userPaused;
+      clearTimeout(resumeTimer);
       controls.autoRotate = !userPaused;
       syncAutoButton();
     };
@@ -419,7 +420,7 @@
     controls.addEventListener('end', function(){
       if (userPaused) return;
       clearTimeout(resumeTimer);
-      resumeTimer = setTimeout(function(){ controls.autoRotate = true; }, 2500);
+      resumeTimer = setTimeout(function(){ if (!userPaused) controls.autoRotate = true; }, 2500);
     });
     btnReset.onclick = function(){
       targetTween = null;
