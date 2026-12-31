@@ -2,7 +2,7 @@
   'use strict';
 
   var CUBE_L = 4, HALF = CUBE_L / 2;
-  var CAM_HOME = [6.2, 4.6, 7.2];
+  var CAM_HOME = [-2.5, 4.6, -9.2];
 
   function makeEl(tag, className, parent){
     var node = document.createElement(tag);
@@ -51,6 +51,128 @@
     return sp;
   }
 
+  function contrastTextColor(colorStr){
+    var m = /rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)/.exec(colorStr || '');
+    if (!m) return '#f4f7fb';
+    var brightness = (299 * Number(m[1]) + 587 * Number(m[2]) + 114 * Number(m[3])) / 1000;
+    return brightness > 150 ? '#0d1017' : '#f4f7fb';
+  }
+
+  function makeBallLabelTexture(name, colorStr){
+    var size = 256;
+    var cv = document.createElement('canvas');
+    cv.width = size; cv.height = size;
+    var ctx = cv.getContext('2d');
+    var textColor = contrastTextColor(colorStr);
+    var maxW = size * 0.79;
+    var safeR = size * 0.92 / 2;
+    var fontStack = '"PingFang SC","Microsoft YaHei",sans-serif';
+    var words = String(name).trim().split(/\s+/).filter(Boolean);
+    if (!words.length) words = [''];
+
+    function setFont(px){ ctx.font = '700 ' + px + 'px ' + fontStack; }
+
+    function wrapAt(wordsIn, px, allowBreak){
+      setFont(px);
+      var lines = [], line = '', overflow = false;
+      function breakLong(token){
+        var chunks = [], chunk = '';
+        for (var i = 0; i < token.length; i++){
+          var next = chunk + token[i];
+          if (chunk && ctx.measureText(next).width > maxW){ chunks.push(chunk); chunk = token[i]; }
+          else chunk = next;
+        }
+        if (chunk) chunks.push(chunk);
+        return chunks;
+      }
+      wordsIn.forEach(function(word){
+        if (overflow) return;
+        if (ctx.measureText(word).width > maxW && !allowBreak){ overflow = true; return; }
+        var candidate = line ? line + ' ' + word : word;
+        if (ctx.measureText(candidate).width <= maxW){ line = candidate; return; }
+        if (line){ lines.push(line); line = ''; }
+        if (ctx.measureText(word).width > maxW){
+          var chunks = breakLong(word);
+          for (var i = 0; i < chunks.length - 1; i++) lines.push(chunks[i]);
+          line = chunks[chunks.length - 1] || '';
+        } else {
+          line = word;
+        }
+      });
+      if (overflow) return null;
+      if (line) lines.push(line);
+      return lines;
+    }
+
+    function lineWidths(lines, px){
+      setFont(px);
+      return lines.map(function(l){ return ctx.measureText(l).width; });
+    }
+
+    var fontSizes = [60, 52, 46, 40, 36, 32, 28, 24, 20];
+    var chosen = null;
+    for (var fi = 0; fi < fontSizes.length && !chosen; fi++){
+      var px = fontSizes[fi];
+      var lines = wrapAt(words, px, false);
+      if (!lines || lines.length > 3) continue;
+      var widths = lineWidths(lines, px);
+      var blockW = Math.max.apply(null, widths);
+      var blockH = lines.length * px * 1.15;
+      if (blockW <= maxW && Math.sqrt(Math.pow(blockW / 2, 2) + Math.pow(blockH / 2, 2)) <= safeR){
+        chosen = { px: px, lines: lines };
+      }
+    }
+    if (!chosen){
+      var minPx = 20;
+      var lines2 = wrapAt(words, minPx, true);
+      if (lines2.length > 3){
+        lines2 = lines2.slice(0, 3);
+        var last = lines2[2];
+        while (last.length > 1 && ctx.measureText(last + '…').width > maxW) last = last.slice(0, -1);
+        lines2[2] = last + '…';
+      }
+      chosen = { px: minPx, lines: lines2 };
+    }
+
+    var fontPx = chosen.px;
+    var lineH = fontPx * 1.15;
+    var blockH = chosen.lines.length * lineH;
+    setFont(fontPx);
+    ctx.fillStyle = textColor;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    chosen.lines.forEach(function(line, li){
+      var y = size / 2 - blockH / 2 + lineH * (li + 0.5);
+      ctx.fillText(line, size / 2, y);
+    });
+
+    var tex = new THREE.CanvasTexture(cv);
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    return { texture: tex, textColor: textColor };
+  }
+
+  function makeBallLabel(name, colorStr){
+    var built = makeBallLabelTexture(name, colorStr);
+    var mat = new THREE.SpriteMaterial({
+      map: built.texture, transparent: true, depthTest: true, depthWrite: false,
+    });
+    var sp = new THREE.Sprite(mat);
+    sp.renderOrder = 2;
+    sp.userData = { textColor: built.textColor };
+    return sp;
+  }
+
+  function updateBallLabelTexture(sp, name, colorStr){
+    var next = contrastTextColor(colorStr);
+    if (sp.userData.textColor === next) return;
+    var built = makeBallLabelTexture(name, colorStr);
+    if (sp.material.map) sp.material.map.dispose();
+    sp.material.map = built.texture;
+    sp.material.needsUpdate = true;
+    sp.userData.textColor = built.textColor;
+  }
+
   function makeHaloTexture(){
     var cv = document.createElement('canvas');
     cv.width = 128; cv.height = 128;
@@ -81,10 +203,10 @@
       showOverlay('暂无可比较的数据', '请检查 items 中是否有有效的数值行');
       return;
     }
-    start(model);
+    start(model, config);
   }
 
-  function start(model){
+  function start(model, config){
     var reducedMotion = !!(root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
     /* ===== HUD ===== */
@@ -98,6 +220,20 @@
       makeEl('br', null, hud);
       makeEl('span', 'note', hud).textContent = model.note;
     }
+
+    var filterBox = makeEl('div', 'filters', hud);
+    makeEl('span', 'filters-label', filterBox).textContent = '维度';
+    var filterBtns = {};
+    model.axes.forEach(function(axis){
+      var btn = makeEl('button', 'filter-chip', filterBox);
+      btn.type = 'button';
+      btn.style.setProperty('--chip-color', axis.color);
+      makeEl('span', 'chip-dot', btn);
+      makeEl('span', 'chip-label', btn).textContent = axis.label;
+      btn.addEventListener('click', function(){ toggleAxis(axis.key); });
+      filterBtns[axis.key] = btn;
+    });
+    syncFilterButtons();
 
     /* ===== 交互状态 ===== */
     var pointHover = -1, legendHover = -1, focusIndex = -1;
@@ -117,37 +253,47 @@
     /* ===== 图例 ===== */
     var legend = makeEl('div', 'legend', document.body);
     var rowsBox = makeEl('div', 'legend-rows', legend);
-    var ranked = model.items.map(function(it, i){ return { item: it, index: i }; });
-    ranked.sort(function(a, b){ return a.item.rank - b.item.rank; });
-    var topRows = ranked.slice(0, Math.min(model.legendTop, ranked.length));
-    var rowEls = new Array(model.items.length);
-    topRows.forEach(function(entry){
-      var row = makeEl('div', 'row', rowsBox);
-      row.dataset.index = String(entry.index);
-      makeEl('span', 'nm', row).textContent = entry.item.rank + '. ' + entry.item.name;
-      makeEl('span', 'rk', row).textContent = entry.item.composite.toFixed(1);
-      rowEls[entry.index] = row;
-      row.addEventListener('pointerenter', function(e){
-        if (e.pointerType === 'touch') return;
-        legendHover = entry.index;
-        refreshHighlight();
-      });
-      row.addEventListener('pointerleave', function(){
-        if (legendHover === entry.index){ legendHover = -1; refreshHighlight(); }
-      });
-      row.addEventListener('click', function(){
-        if (focusIndex === entry.index) exitFocus(); else enterFocus(entry.index);
-      });
-    });
+    var rowEls = [];
     var scaleBox = makeEl('div', 'scale', legend);
     var scaleBar = makeEl('div', 'scale-bar', scaleBox);
     scaleBar.style.background = 'linear-gradient(90deg,' + root.CubeCore.STOPS.map(function(c){
       return 'rgb(' + c.join(',') + ')';
     }).join(',') + ')';
     var scaleNum = makeEl('div', 'scale-num', scaleBox);
-    makeEl('span', null, scaleNum).textContent = model.compositeRange.min.toFixed(1);
-    makeEl('span', null, scaleNum).textContent = model.compositeRange.max.toFixed(1);
     makeEl('div', 'scale-cap', scaleBox).textContent = '综合分 · 球体颜色与大小';
+
+    function renderLegend(){
+      rowsBox.innerHTML = '';
+      rowEls = new Array(model.items.length);
+      var ranked = model.items.map(function(it, i){ return { item: it, index: i }; });
+      ranked.sort(function(a, b){ return a.item.rank - b.item.rank; });
+      var topRows = ranked.slice(0, Math.min(model.legendTop, ranked.length));
+      topRows.forEach(function(entry){
+        var row = makeEl('div', 'row', rowsBox);
+        row.dataset.index = String(entry.index);
+        makeEl('span', 'nm', row).textContent = entry.item.rank + '. ' + entry.item.name;
+        makeEl('span', 'rk', row).textContent = entry.item.composite.toFixed(1);
+        rowEls[entry.index] = row;
+        row.addEventListener('pointerenter', function(e){
+          if (e.pointerType === 'touch') return;
+          legendHover = entry.index;
+          refreshHighlight();
+        });
+        row.addEventListener('pointerleave', function(){
+          if (legendHover === entry.index){ legendHover = -1; refreshHighlight(); }
+        });
+        row.addEventListener('click', function(){
+          if (focusIndex === entry.index) exitFocus(); else enterFocus(entry.index);
+        });
+      });
+      scaleNum.innerHTML = '';
+      makeEl('span', null, scaleNum).textContent = model.compositeRange.min.toFixed(1);
+      makeEl('span', null, scaleNum).textContent = model.compositeRange.max.toFixed(1);
+      legendHover = -1;
+      refreshHighlight();
+    }
+    renderLegend();
+
     var legendToggle = makeEl('button', 'legend-toggle', legend);
     var narrowQuery = root.matchMedia('(max-width: 720px)');
     var collapsed = narrowQuery.matches;
@@ -213,29 +359,32 @@
 
     /* 刻度：u 0 在原点角 (-HALF, -HALF, HALF)（各轴最小值），u 1 在棱的另一端（最大值）
        三条棱从原点角沿 +X / +Y / −Z 射出
-       朝向/偏移/字号高度按默认视角（CAM_HOME）调校，保证刻度数字与轴标签互不重叠 */
+       朝向/偏移/字号高度按默认视角（CAM_HOME）调校，保证刻度数字与轴标签互不重叠
+       每个轴的刻度线与标签放在同一 Group，筛选时整组显示/隐藏 */
     var TICK_OFFSET = [0.42, 0.30, 0.36];
-    var tickMarkPos = [];
-    var staticLabelSprites = []; /* 刻度数字、轴标签、原点文字：名称标签布局时的静态障碍 */
+    var axisGroups = [];
     function axisTickEdge(ai, u){
       if (ai === 0) return { p: new THREE.Vector3(-HALF + u * CUBE_L, -HALF, HALF), dir: new THREE.Vector3(0, -1, 0) };
       if (ai === 1) return { p: new THREE.Vector3(-HALF, -HALF + u * CUBE_L, HALF), dir: new THREE.Vector3(-1, 0.08, 0).normalize() };
       return { p: new THREE.Vector3(-HALF, -HALF, HALF - u * CUBE_L), dir: new THREE.Vector3(-1, -1, 0).normalize() };
     }
     model.axes.forEach(function(axis, ai){
+      var group = new THREE.Group();
+      scene.add(group);
+      axisGroups.push(group);
+      var tickMarkPos = [];
       axis.ticks.forEach(function(tk){
         var e = axisTickEdge(ai, tk.u);
         var q = e.p.clone().addScaledVector(e.dir, 0.14);
         tickMarkPos.push(e.p.x, e.p.y, e.p.z, q.x, q.y, q.z);
         var sp = makeTextSprite(tk.text, {color: '#8b97aa', bold: false, height: 0.23, fontPx: 40});
         sp.position.copy(e.p).addScaledVector(e.dir, TICK_OFFSET[ai]);
-        scene.add(sp);
-        staticLabelSprites.push(sp);
+        group.add(sp);
       });
+      var tickGeo = new THREE.BufferGeometry();
+      tickGeo.setAttribute('position', new THREE.Float32BufferAttribute(tickMarkPos, 3));
+      group.add(new THREE.LineSegments(tickGeo, new THREE.LineBasicMaterial({color: 0x4a5870})));
     });
-    var tickGeo = new THREE.BufferGeometry();
-    tickGeo.setAttribute('position', new THREE.Float32BufferAttribute(tickMarkPos, 3));
-    scene.add(new THREE.LineSegments(tickGeo, new THREE.LineBasicMaterial({color: 0x4a5870})));
 
     /* 轴标签：贴近各自带刻度的棱，顺序与坐标映射一致（axes[0]→X、[1]→Y、[2]→Z）
        X 在前底刻度棱下方居中；Y 在左前竖刻度棱顶端上方；Z 在左下刻度棱中段上方外侧 */
@@ -248,12 +397,11 @@
     model.axes.forEach(function(axis, ai){
       var main = makeTextSprite(axis.label, {color: axis.color, bold: true, height: 0.5, fontPx: 64});
       main.position.copy(axisLabelPos[ai]).add(new THREE.Vector3(0, 0.24, 0));
-      scene.add(main);
+      axisGroups[ai].add(main);
       var sub = makeTextSprite(axis.subText, {color: '#9aa6b8', bold: false, height: 0.24, fontPx: 36});
       sub.position.copy(axisLabelPos[ai]).add(new THREE.Vector3(0, -0.2, 0));
-      scene.add(sub);
-      staticLabelSprites.push(main, sub);
-      axisLabelGroups.push({main: main, sub: sub, anchor: axisLabelPos[ai]});
+      axisGroups[ai].add(sub);
+      axisLabelGroups.push({main: main, sub: sub, anchor: axisLabelPos[ai], group: axisGroups[ai]});
     });
 
     /* 轴标签适配视口：窄屏时把超出左右/上下边缘的标签整体平移回视口内（保持贴着刻度棱的相对关系） */
@@ -274,6 +422,7 @@
         return [sx - hw, sy - hh, sx + hw, sy + hh];
       }
       axisLabelGroups.forEach(function(g){
+        if (!g.group.visible) return;
         g.main.position.copy(g.anchor).add(new THREE.Vector3(0, 0.24, 0));
         g.sub.position.copy(g.anchor).add(new THREE.Vector3(0, -0.2, 0));
         var b1 = boxOf(g.main), b2 = boxOf(g.sub);
@@ -308,18 +457,19 @@
     var originSp = makeTextSprite('原点', {color: '#e8edf5', bold: true, height: 0.26, fontPx: 40});
     originSp.position.copy(originPos).add(new THREE.Vector3(0.7, 0.3, 0));
     scene.add(originSp);
-    staticLabelSprites.push(originSp);
 
-    /* 数据点：球体 + 光晕 + 名称精灵 */
+    /* 数据点：共享单位球 + 光晕 + 球内名称精灵 */
     var haloTexture = makeHaloTexture();
+    var sphereGeo = new THREE.SphereGeometry(1, 24, 24);
     var meshes = [], halos = [], nameSprites = [];
     model.items.forEach(function(it, i){
       var color = new THREE.Color(it.color);
       var mesh = new THREE.Mesh(
-        new THREE.SphereGeometry(it.radius, 24, 24),
+        sphereGeo,
         new THREE.MeshBasicMaterial({color: color, transparent: true, opacity: 0.92})
       );
       mesh.position.set(it.pos[0], it.pos[1], it.pos[2]);
+      mesh.scale.setScalar(it.radius);
       mesh.userData = { index: i };
       scene.add(mesh);
       meshes.push(mesh);
@@ -328,17 +478,101 @@
         map: haloTexture, color: color.clone(), transparent: true,
         blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.55,
       }));
-      halo.userData.baseScale = it.radius * 5;
       halo.position.copy(mesh.position);
+      halo.scale.setScalar(it.radius * 5);
       scene.add(halo);
       halos.push(halo);
 
-      var nameSp = makeTextSprite(it.name, {color: '#e8edf5', bold: true, height: 0.28, fontPx: 40});
-      nameSp.position.set(it.pos[0], it.pos[1] + it.radius + 0.25, it.pos[2]);
+      var nameSp = makeBallLabel(it.name, it.color);
       nameSp.visible = model.showLabels === 'all';
       scene.add(nameSp);
       nameSprites.push(nameSp);
     });
+
+    var displayState = model.items.map(function(it){
+      return {
+        pos: new THREE.Vector3(it.pos[0], it.pos[1], it.pos[2]),
+        radius: it.radius,
+        color: new THREE.Color(it.color),
+      };
+    });
+
+    /* ===== 维度筛选与模型切换 ===== */
+    var transition = null;
+
+    function syncFilterButtons(){
+      model.axes.forEach(function(axis){
+        var btn = filterBtns[axis.key];
+        var on = axis.active;
+        btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+        btn.disabled = on && model.activeKeys.length === 1;
+        btn.title = btn.disabled ? '至少保留一个维度' : '';
+      });
+    }
+
+    function toggleAxis(key){
+      var cur = model.activeKeys.slice();
+      var idx = cur.indexOf(key);
+      if (idx !== -1){
+        if (cur.length === 1) return;
+        cur.splice(idx, 1);
+      } else {
+        cur.push(key);
+      }
+      var canonical = model.axes.map(function(a){ return a.key; })
+        .filter(function(k){ return cur.indexOf(k) !== -1; });
+      applyModel(root.CubeCore.buildModel(config, { activeKeys: canonical }));
+    }
+
+    function applyModel(nextModel){
+      var entries = displayState.map(function(disp, i){
+        var it = nextModel.items[i];
+        return {
+          fromPos: disp.pos.clone(),
+          toPos: new THREE.Vector3(it.pos[0], it.pos[1], it.pos[2]),
+          fromRadius: disp.radius,
+          toRadius: it.radius,
+          fromColor: disp.color.clone(),
+          toColor: new THREE.Color(it.color),
+        };
+      });
+      model = nextModel;
+      axisGroups.forEach(function(g, ai){ g.visible = nextModel.axes[ai].active; });
+      fitAxisLabels();
+      syncFilterButtons();
+      renderLegend();
+      tipIndex = -1;
+      if (reducedMotion){
+        transition = null;
+        entries.forEach(function(en, i){
+          displayState[i].pos.copy(en.toPos);
+          displayState[i].radius = en.toRadius;
+          displayState[i].color.copy(en.toColor);
+        });
+      } else {
+        transition = { start: performance.now(), dur: 350, entries: entries };
+      }
+      nameSprites.forEach(function(sp, i){
+        updateBallLabelTexture(sp, nextModel.items[i].name, nextModel.items[i].color);
+      });
+      if (focusIndex !== -1){
+        var fp = nextModel.items[focusIndex].pos;
+        tweenTarget(fp[0], fp[1], fp[2]);
+      }
+    }
+
+    function stepTransition(now){
+      if (!transition) return;
+      var t = Math.min(1, (now - transition.start) / transition.dur);
+      var e = 1 - Math.pow(1 - t, 3);
+      transition.entries.forEach(function(en, i){
+        var d = displayState[i];
+        d.pos.lerpVectors(en.fromPos, en.toPos, e);
+        d.radius = en.fromRadius + (en.toRadius - en.fromRadius) * e;
+        d.color.copy(en.fromColor).lerp(en.toColor, e);
+      });
+      if (t >= 1) transition = null;
+    }
 
     /* ===== 入场动画 ===== */
     var animStart = performance.now();
@@ -363,6 +597,7 @@
       tip.appendChild(document.createElement('br'));
       tip.appendChild(document.createTextNode('综合 ' + item.composite.toFixed(1) + ' · 第 ' + item.rank + ' 名'));
       model.axes.forEach(function(a){
+        if (!a.active) return;
         tip.appendChild(document.createElement('br'));
         tip.appendChild(document.createTextNode(
           a.label + ' ' + root.CubeCore.formatRaw(item.raw[a.key]) + (a.unit ? ' ' + a.unit : '')
@@ -406,110 +641,13 @@
       placeTip(anchor.x, anchor.y);
     }
 
-    /* ===== 名称标签屏幕空间布局：避开刻度/轴标签/原点文字、其它球体与已放置名称 ===== */
-    var labelOrder = ranked.map(function(e){ return e.index; });
-    var LABEL_ANGLES = [-Math.PI / 2, Math.PI / 2, 0, Math.PI, -Math.PI / 4, -3 * Math.PI / 4, Math.PI / 4, 3 * Math.PI / 4];
-    var LABEL_EXTRAS = [0, 12, 26, 44, 66];
-    var _right = new THREE.Vector3(), _up = new THREE.Vector3(), _fwd = new THREE.Vector3();
-    var _v = new THREE.Vector3(), _labelTarget = new THREE.Vector3();
-
-    function boxesHit(a, b){
-      return !(a[2] < b[0] || b[2] < a[0] || a[3] < b[1] || b[3] < a[1]);
-    }
-
-    function spriteScreenBox(sp, tanHalf){
-      _v.copy(sp.position).project(camera);
-      var sx = (_v.x + 1) / 2 * innerWidth;
-      var sy = (1 - _v.y) / 2 * innerHeight;
-      var depth = _v.copy(sp.position).sub(camera.position).dot(_fwd);
-      var pxPerWorld = innerHeight / (2 * depth * tanHalf);
-      var hw = sp.userData.worldW * pxPerWorld / 2 + 1;
-      var hh = sp.userData.worldH * pxPerWorld / 2 + 1;
-      return [sx - hw, sy - hh, sx + hw, sy + hh];
-    }
-
-    function layoutNames(){
-      camera.updateMatrixWorld();
-      camera.getWorldDirection(_fwd);
-      _right.setFromMatrixColumn(camera.matrixWorld, 0);
-      _up.setFromMatrixColumn(camera.matrixWorld, 1);
-      var tanHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
-      var obstacles = [], dots = [];
-      staticLabelSprites.forEach(function(sp){ obstacles.push(spriteScreenBox(sp, tanHalf)); });
-      meshes.forEach(function(mesh, i){
-        _v.copy(mesh.position).project(camera);
-        var sx = (_v.x + 1) / 2 * innerWidth;
-        var sy = (1 - _v.y) / 2 * innerHeight;
-        var depth = _v.copy(mesh.position).sub(camera.position).dot(_fwd);
-        var pxPerWorld = innerHeight / (2 * depth * tanHalf);
-        var r = model.items[i].radius * mesh.scale.x * pxPerWorld + 2;
-        dots.push([sx - r, sy - r, sx + r, sy + r]);
-      });
-      function blocked(box, selfIndex){
-        for (var a = 0; a < obstacles.length; a++) if (boxesHit(box, obstacles[a])) return true;
-        for (var d = 0; d < dots.length; d++){
-          if (d !== selfIndex && boxesHit(box, dots[d])) return true;
-        }
-        return false;
-      }
-      for (var oi = 0; oi < labelOrder.length; oi++){
-        var i = labelOrder[oi];
-        var sp = nameSprites[i];
-        if (!sp.visible){
-          sp.userData.layoutInit = false;
-          continue;
-        }
-        var mesh = meshes[i], it = model.items[i];
-        var dot = mesh.position;
-        _v.copy(dot).project(camera);
-        var sx = (_v.x + 1) / 2 * innerWidth;
-        var sy = (1 - _v.y) / 2 * innerHeight;
-        var depth = _v.copy(dot).sub(camera.position).dot(_fwd);
-        var pxPerWorld = innerHeight / (2 * depth * tanHalf);
-        var hw = sp.userData.worldW * pxPerWorld / 2;
-        var hh = sp.userData.worldH * pxPerWorld / 2;
-        var rr = it.radius * mesh.scale.x * pxPerWorld;
-        var gap = 5;
-        var pick = null, pickBox = null;
-        for (var ex = 0; ex < LABEL_EXTRAS.length && !pick; ex++){
-          for (var ai = 0; ai < LABEL_ANGLES.length && !pick; ai++){
-            var ang = LABEL_ANGLES[ai];
-            var c = Math.cos(ang), s = Math.sin(ang);
-            var reach = rr + gap + Math.abs(c) * hw + Math.abs(s) * hh + LABEL_EXTRAS[ex];
-            var ox = c * reach, oy = s * reach;
-            var cx = sx + ox, cy = sy + oy;
-            var box = [cx - hw - 2, cy - hh - 2, cx + hw + 2, cy + hh + 2];
-            if (box[0] < 4 || box[2] > innerWidth - 4 || box[1] < 4 || box[3] > innerHeight - 4) continue;
-            if (!blocked(box, i)){ pick = [ox, oy]; pickBox = box; }
-          }
-        }
-        if (!pick){
-          var upReach = rr + gap + hh;
-          for (var k = 0; k <= 6; k++){
-            var oy2 = -(upReach + k * (hh * 2 + 3));
-            var cx2 = sx, cy2 = sy + oy2;
-            var box2 = [cx2 - hw - 2, cy2 - hh - 2, cx2 + hw + 2, cy2 + hh + 2];
-            pick = [0, oy2]; pickBox = box2;
-            if (!blocked(box2, i)) break;
-          }
-        }
-        obstacles.push(pickBox);
-        _labelTarget.copy(dot)
-          .addScaledVector(_right, pick[0] / pxPerWorld)
-          .addScaledVector(_up, -pick[1] / pxPerWorld);
-        if (!sp.userData.layoutInit || reducedMotion){
-          sp.position.copy(_labelTarget);
-          sp.userData.layoutInit = true;
-        } else {
-          sp.position.lerp(_labelTarget, 0.25);
-        }
-      }
-    }
-
+    var _camDir = new THREE.Vector3();
     function applyStates(now){
       var hv = hoveredIndex();
+      camera.getWorldDirection(_camDir);
       for (var i = 0; i < meshes.length; i++){
         var mesh = meshes[i], halo = halos[i], nameSp = nameSprites[i];
+        var disp = displayState[i];
         var k = animScale(i, now);
         var scale = 1, opacity = 0.92;
         if (hv !== -1){
@@ -522,15 +660,23 @@
         } else if (focusIndex !== -1){
           if (i === focusIndex) scale = 1.35; else opacity = 0.15;
         }
-        mesh.scale.setScalar(scale * k);
+        var curRadius = disp.radius * scale * k;
+        mesh.position.copy(disp.pos);
+        mesh.material.color.copy(disp.color);
         mesh.material.opacity = opacity;
-        halo.scale.setScalar(halo.userData.baseScale * scale * k);
+        mesh.scale.setScalar(curRadius);
+        halo.position.copy(disp.pos);
+        halo.material.color.copy(disp.color);
+        halo.scale.setScalar(curRadius * 5);
         halo.material.opacity = 0.55 * (opacity / 0.92);
         halo.visible = k > 0;
         var showName = model.showLabels === 'all'
           || (model.showLabels === 'hover' && (i === hv || i === focusIndex));
         nameSp.visible = showName && k > 0.5;
-        nameSp.material.opacity = opacity === 0.15 ? 0.35 : 1;
+        nameSp.material.opacity = opacity < 0.5 ? opacity : 1;
+        var labelSize = curRadius * 2;
+        nameSp.scale.set(labelSize, labelSize, 1);
+        nameSp.position.copy(disp.pos).addScaledVector(_camDir, -curRadius * 1.02);
       }
     }
 
@@ -649,8 +795,8 @@
         if (t >= 1) targetTween = null;
       }
       controls.update();
+      stepTransition(now);
       applyStates(now);
-      layoutNames();
       renderer.render(scene, camera);
       updateTip();
     })(performance.now());

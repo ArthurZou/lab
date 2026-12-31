@@ -10,7 +10,7 @@
   var AXIS_SIGN = [1, 1, -1];
   var TICK_US = [0, 0.25, 0.5, 0.75, 1];
   var DEFAULT_COLORS = ['#8fd36b', '#46b0e0', '#f2c744'];
-  var RADIUS_MIN = 0.13, RADIUS_MAX = 0.27;
+  var RADIUS_MIN = 0.20, RADIUS_MAX = 0.36;
   var STOPS = [[30,51,88],[47,127,208],[70,176,224],[143,211,107],[242,199,68],[242,128,60]];
 
   function isObject(v){ return v !== null && typeof v === 'object' && !Array.isArray(v); }
@@ -81,15 +81,20 @@
     });
   }
 
-  function normalizeWeights(axes, weights){
+  function normalizeWeights(axes, weights, activeMap){
     var out = {};
-    if (!weights){
-      axes.forEach(function(a){ out[a.key] = 1 / axes.length; });
+    var active = axes.filter(function(a){ return activeMap[a.key]; });
+    var sum = 0;
+    active.forEach(function(a){ sum += weights ? weights[a.key] : 1; });
+    if (!(sum > 0)){
+      axes.forEach(function(a){
+        out[a.key] = activeMap[a.key] ? 1 / active.length : 0;
+      });
       return out;
     }
-    var sum = 0;
-    axes.forEach(function(a){ sum += weights[a.key]; });
-    axes.forEach(function(a){ out[a.key] = weights[a.key] / sum; });
+    axes.forEach(function(a){
+      out[a.key] = activeMap[a.key] ? (weights ? weights[a.key] : 1) / sum : 0;
+    });
     return out;
   }
 
@@ -133,10 +138,31 @@
     return 2;
   }
 
-  function buildModel(config){
+  function buildModel(config, options){
     validateConfig(config);
+    if (options !== undefined && !isObject(options)) throw new Error('options 必须是对象');
+    var activeSet = null;
+    if (options && options.activeKeys !== undefined){
+      var keys = options.activeKeys;
+      if (!Array.isArray(keys)) throw new Error('activeKeys 必须是数组');
+      if (!keys.length) throw new Error('activeKeys 至少包含 1 个维度');
+      var axisKeys = Object.create(null);
+      config.axes.forEach(function(a){ axisKeys[a.key] = true; });
+      activeSet = Object.create(null);
+      keys.forEach(function(k){
+        if (typeof k !== 'string' || !axisKeys[k]) throw new Error('activeKeys 含未知轴 "' + String(k) + '"');
+        if (activeSet[k]) throw new Error('activeKeys 含重复轴 "' + k + '"');
+        activeSet[k] = true;
+      });
+    }
     var axesCfg = resolveAxes(config);
-    var weights = normalizeWeights(axesCfg, config.weights);
+    var activeMap = Object.create(null);
+    axesCfg.forEach(function(a){
+      if (!activeSet || activeSet[a.key]) activeMap[a.key] = true;
+    });
+    var activeKeys = axesCfg.filter(function(a){ return activeMap[a.key]; })
+      .map(function(a){ return a.key; });
+    var weights = normalizeWeights(axesCfg, config.weights, activeMap);
     var warnings = [];
     var rows = [];
     config.items.forEach(function(item, idx){
@@ -165,7 +191,7 @@
         var u = rawToFrac(v, rg.min, rg.max);
         raw[a.key] = v;
         score[a.key] = (a.better === 'low' ? 1 - u : u) * 100;
-        pos.push(axisCoord(ai, u));
+        pos.push(axisCoord(ai, activeMap[a.key] ? u : 0));
       });
       var composite = 0;
       axesCfg.forEach(function(a){ composite += weights[a.key] * score[a.key]; });
@@ -209,6 +235,7 @@
       var directionText = a.better === 'low' ? '越低越好' : '越高越好';
       return {
         key: a.key, label: a.label, unit: a.unit, better: a.better, color: a.color,
+        active: !!activeMap[a.key],
         min: rg.min, max: rg.max,
         directionText: directionText,
         subText: directionText + (a.unit ? ' · ' + a.unit : ''),
@@ -221,7 +248,10 @@
       subtitle: config.subtitle || '',
       note: config.note || '',
       showLabels: config.showLabels || 'hover',
-      legendTop: config.legendTop || 6,
+      legendTop: config.legendTop !== undefined
+        ? Math.min(config.legendTop, items.length)
+        : items.length,
+      activeKeys: activeKeys,
       axes: axes,
       weights: weights,
       compositeRange: { min: cMin, max: cMax },

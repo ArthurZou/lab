@@ -205,23 +205,23 @@ test('colorAt：端点等于 STOPS 首尾，0.5 落在中段，越界钳制', fu
 test('相对映射：color/radius/compositeT 随综合分范围线性变化', function(){
   const m = CubeCore.buildModel(baseConfig());
   approx(m.items[0].compositeT, 0);
-  approx(m.items[0].radius, 0.13);
+  approx(m.items[0].radius, 0.20);
   assert.strictEqual(m.items[0].color, CubeCore.colorAt(0));
   approx(m.items[2].compositeT, 1);
-  approx(m.items[2].radius, 0.27);
+  approx(m.items[2].radius, 0.36);
   assert.strictEqual(m.items[2].color, CubeCore.colorAt(1));
   approx(m.items[1].compositeT, 1 / 3);
-  approx(m.items[1].radius, 0.13 + 0.14 / 3);
+  approx(m.items[1].radius, 0.20 + 0.16 / 3);
 });
 
-test('相对映射：全部综合分相等时取 t=0.5、半径 0.20', function(){
+test('相对映射：全部综合分相等时取 t=0.5、半径 0.28', function(){
   const flat = CubeCore.buildModel(baseConfig({ items: [
     { name: 'X', a: 1, b: 1, c: 1 },
     { name: 'Y', a: 1, b: 1, c: 1 },
   ]}));
   approx(flat.items[0].compositeT, 0.5);
   approx(flat.items[1].compositeT, 0.5);
-  approx(flat.items[0].radius, 0.20);
+  approx(flat.items[0].radius, 0.28);
   assert.strictEqual(flat.items[0].color, CubeCore.colorAt(0.5));
 });
 
@@ -295,10 +295,134 @@ test('轴默认颜色与默认 legendTop / showLabels / subtitle / note', functi
   assert.strictEqual(m.axes[0].color, '#8fd36b');
   assert.strictEqual(m.axes[1].color, '#46b0e0');
   assert.strictEqual(m.axes[2].color, '#f2c744');
-  assert.strictEqual(m.legendTop, 6);
+  assert.strictEqual(m.legendTop, 3);
+  assert.deepStrictEqual(m.activeKeys, ['a', 'b', 'c']);
+  assert.deepStrictEqual(m.axes.map(function(a){ return a.active; }), [true, true, true]);
   assert.strictEqual(m.showLabels, 'hover');
   assert.strictEqual(m.subtitle, '');
   assert.strictEqual(m.note, '');
+});
+
+test('activeKeys：选 2 个维度时未选轴压到原点角一侧（立方体面）', function(){
+  const mAB = CubeCore.buildModel(baseConfig(), { activeKeys: ['a', 'b'] });
+  assert.deepStrictEqual(mAB.activeKeys, ['a', 'b']);
+  assert.deepStrictEqual(mAB.axes.map(function(a){ return a.active; }), [true, true, false]);
+  assert.deepStrictEqual(mAB.items[0].pos, [-2, 2, 2]);
+  assert.deepStrictEqual(mAB.items[1].pos, [0, -2, 2]);
+  assert.deepStrictEqual(mAB.items[2].pos, [2, 0, 2]);
+
+  const mAC = CubeCore.buildModel(baseConfig(), { activeKeys: ['a', 'c'] });
+  assert.deepStrictEqual(mAC.items[0].pos, [-2, -2, -2]);
+  assert.deepStrictEqual(mAC.items[1].pos, [0, -2, 2]);
+
+  const mBC = CubeCore.buildModel(baseConfig(), { activeKeys: ['b', 'c'] });
+  assert.deepStrictEqual(mBC.items[0].pos, [-2, 2, -2]);
+  assert.deepStrictEqual(mBC.items[1].pos, [-2, -2, 2]);
+});
+
+test('activeKeys：只选 1 个维度时点落在对应刻度棱上', function(){
+  const mA = CubeCore.buildModel(baseConfig(), { activeKeys: ['a'] });
+  assert.deepStrictEqual(mA.items[0].pos, [-2, -2, 2]);
+  assert.deepStrictEqual(mA.items[1].pos, [0, -2, 2]);
+  assert.deepStrictEqual(mA.items[2].pos, [2, -2, 2]);
+
+  const mB = CubeCore.buildModel(baseConfig(), { activeKeys: ['b'] });
+  assert.deepStrictEqual(mB.items[0].pos, [-2, 2, 2]);
+  assert.deepStrictEqual(mB.items[1].pos, [-2, -2, 2]);
+  assert.deepStrictEqual(mB.items[2].pos, [-2, 0, 2]);
+
+  const mC = CubeCore.buildModel(baseConfig(), { activeKeys: ['c'] });
+  assert.deepStrictEqual(mC.items[0].pos, [-2, -2, -2]);
+  assert.deepStrictEqual(mC.items[1].pos, [-2, -2, 2]);
+  assert.deepStrictEqual(mC.items[2].pos, [-2, -2, -2]);
+});
+
+test('activeKeys：权重在所选维度间按原比例重新归一化', function(){
+  const cfg = baseConfig({ weights: { a: 2, b: 1, c: 1 } });
+  const mAB = CubeCore.buildModel(cfg, { activeKeys: ['a', 'b'] });
+  approx(mAB.weights.a, 2 / 3);
+  approx(mAB.weights.b, 1 / 3);
+  assert.strictEqual(mAB.weights.c, 0);
+  approx(mAB.items[1].composite, 50 * 2 / 3 + 100 * 1 / 3);
+
+  const mA = CubeCore.buildModel(cfg, { activeKeys: ['a'] });
+  assert.strictEqual(mA.weights.a, 1);
+  assert.strictEqual(mA.weights.b, 0);
+  assert.strictEqual(mA.weights.c, 0);
+
+  const mBC = CubeCore.buildModel(cfg, { activeKeys: ['b', 'c'] });
+  assert.strictEqual(mBC.weights.a, 0);
+  approx(mBC.weights.b, 0.5);
+  approx(mBC.weights.c, 0.5);
+
+  const mDefault = CubeCore.buildModel(baseConfig(), { activeKeys: ['a', 'b'] });
+  approx(mDefault.weights.a, 0.5);
+  approx(mDefault.weights.b, 0.5);
+  assert.strictEqual(mDefault.weights.c, 0);
+});
+
+test('activeKeys：综合分、排名、颜色与半径按所选维度重算', function(){
+  const mA = CubeCore.buildModel(baseConfig(), { activeKeys: ['a'] });
+  approx(mA.items[0].composite, 0);
+  approx(mA.items[1].composite, 50);
+  approx(mA.items[2].composite, 100);
+  assert.strictEqual(mA.items[2].rank, 1);
+  assert.strictEqual(mA.items[1].rank, 2);
+  assert.strictEqual(mA.items[0].rank, 3);
+  assert.strictEqual(mA.items[2].color, CubeCore.colorAt(1));
+  approx(mA.items[2].radius, 0.36);
+  assert.strictEqual(mA.items[0].color, CubeCore.colorAt(0));
+  approx(mA.items[0].radius, 0.20);
+
+  const mB = CubeCore.buildModel(baseConfig(), { activeKeys: ['b'] });
+  approx(mB.items[0].composite, 0);
+  approx(mB.items[1].composite, 100);
+  approx(mB.items[2].composite, 50);
+  assert.strictEqual(mB.items[1].rank, 1);
+  assert.strictEqual(mB.items[2].rank, 2);
+  assert.strictEqual(mB.items[0].rank, 3);
+  approx(mB.items[1].radius, 0.36);
+});
+
+test('activeKeys：所选轴原权重全为 0 时降级为等权，不出现 NaN', function(){
+  const cfg = baseConfig({ weights: { a: 0, b: 1, c: 1 } });
+  const m = CubeCore.buildModel(cfg, { activeKeys: ['a'] });
+  assert.strictEqual(m.weights.a, 1);
+  assert.strictEqual(m.weights.b, 0);
+  assert.strictEqual(m.weights.c, 0);
+  approx(m.items[0].composite, 0);
+  approx(m.items[1].composite, 50);
+  approx(m.items[2].composite, 100);
+  m.items.forEach(function(it){ assert.ok(Number.isFinite(it.composite)); });
+});
+
+test('activeKeys：非法输入抛中文错误', function(){
+  assert.throws(function(){ CubeCore.buildModel(baseConfig(), 'x'); }, /options 必须是对象/);
+  assert.throws(function(){ CubeCore.buildModel(baseConfig(), { activeKeys: 'a' }); }, /activeKeys 必须是数组/);
+  assert.throws(function(){ CubeCore.buildModel(baseConfig(), { activeKeys: [] }); }, /至少包含 1 个维度/);
+  assert.throws(function(){ CubeCore.buildModel(baseConfig(), { activeKeys: ['z'] }); }, /未知轴/);
+  assert.throws(function(){ CubeCore.buildModel(baseConfig(), { activeKeys: ['a', 'a'] }); }, /重复轴/);
+});
+
+test('activeKeys：输出按 axes 顺序规范化', function(){
+  const m = CubeCore.buildModel(baseConfig(), { activeKeys: ['c', 'a'] });
+  assert.deepStrictEqual(m.activeKeys, ['a', 'c']);
+  assert.deepStrictEqual(m.axes.map(function(a){ return a.active; }), [true, false, true]);
+  assert.deepStrictEqual(m.items[0].pos, [-2, -2, -2]);
+});
+
+test('legendTop：显式配置取 min(config.legendTop, items.length)', function(){
+  assert.strictEqual(CubeCore.buildModel(baseConfig({ legendTop: 2 })).legendTop, 2);
+  assert.strictEqual(CubeCore.buildModel(baseConfig({ legendTop: 10 })).legendTop, 3);
+});
+
+test('空 items 配合 activeKeys：返回空模型且 legendTop 为 0', function(){
+  const m = CubeCore.buildModel(baseConfig({ items: [] }), { activeKeys: ['a'] });
+  assert.deepStrictEqual(m.items, []);
+  assert.deepStrictEqual(m.activeKeys, ['a']);
+  assert.strictEqual(m.legendTop, 0);
+  assert.strictEqual(m.compositeRange.min, 0);
+  assert.strictEqual(m.compositeRange.max, 0);
 });
 
 console.log('\n' + passed + ' passed, ' + failed + ' failed');

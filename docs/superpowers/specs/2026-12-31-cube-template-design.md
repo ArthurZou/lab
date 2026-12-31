@@ -2,6 +2,7 @@
 
 - 日期：2026-12-31
 - 状态：设计已确认，待实施
+- 迭代说明：球体半径范围、`legendTop` 默认值、名称标签、默认视角与图例/维度筛选行为已由 [`2026-12-31-cube-labels-legend-filter-design.md`](2026-12-31-cube-labels-legend-filter-design.md) 更新，冲突处以新文档为准。
 - 范围：`cube/`（大模型三维对比示例页）+ `shared/`（3D 立方体对比共享运行时）+ `tests/`（核心逻辑单测）
 
 ## 1. 背景与目标
