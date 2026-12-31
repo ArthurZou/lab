@@ -98,6 +98,21 @@
       makeEl('span', 'note', hud).textContent = model.note;
     }
 
+    /* ===== 交互状态 ===== */
+    var pointHover = -1, legendHover = -1, focusIndex = -1;
+    var raycaster = new THREE.Raycaster();
+    var pointerClient = { x: 0, y: 0 };
+    var tipIndex = -1;
+
+    function hoveredIndex(){ return pointHover !== -1 ? pointHover : legendHover; }
+
+    function refreshHighlight(){
+      var hv = hoveredIndex();
+      rowEls.forEach(function(row, i){
+        if (row) row.classList.toggle('hl', i === hv || i === focusIndex);
+      });
+    }
+
     /* ===== 图例 ===== */
     var legend = makeEl('div', 'legend', document.body);
     var rowsBox = makeEl('div', 'legend-rows', legend);
@@ -111,6 +126,14 @@
       makeEl('span', 'nm', row).textContent = entry.item.rank + '. ' + entry.item.name;
       makeEl('span', 'rk', row).textContent = entry.item.composite.toFixed(1);
       rowEls[entry.index] = row;
+      row.addEventListener('pointerenter', function(e){
+        if (e.pointerType === 'touch') return;
+        legendHover = entry.index;
+        refreshHighlight();
+      });
+      row.addEventListener('pointerleave', function(){
+        if (legendHover === entry.index){ legendHover = -1; refreshHighlight(); }
+      });
     });
     var scaleBox = makeEl('div', 'scale', legend);
     var scaleBar = makeEl('div', 'scale-bar', scaleBox);
@@ -267,6 +290,113 @@
       return Math.max(0, easeOutBack(t));
     }
 
+    /* ===== 悬停联动与 tooltip ===== */
+    function setTip(item){
+      tip.innerHTML = '';
+      var b = document.createElement('b');
+      b.textContent = item.name;
+      tip.appendChild(b);
+      tip.appendChild(document.createElement('br'));
+      tip.appendChild(document.createTextNode('综合 ' + item.composite.toFixed(1) + ' · 第 ' + item.rank + ' 名'));
+      model.axes.forEach(function(a){
+        tip.appendChild(document.createElement('br'));
+        tip.appendChild(document.createTextNode(
+          a.label + ' ' + root.CubeCore.formatRaw(item.raw[a.key]) + (a.unit ? ' ' + a.unit : '')
+        ));
+      });
+    }
+
+    function projectToScreen(index){
+      var v = meshes[index].position.clone().project(camera);
+      return { x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight };
+    }
+
+    function placeTip(ax, ay){
+      var pad = 8, vw = innerWidth, vh = innerHeight;
+      tip.style.opacity = 1;
+      var w = tip.offsetWidth, h = tip.offsetHeight;
+      var left = Math.max(pad, Math.min(vw - w - pad, ax - w / 2));
+      var top = ay - h - 14;
+      if (top < pad) top = ay + 18;
+      top = Math.max(pad, Math.min(vh - h - pad, top));
+      tip.style.left = left + 'px';
+      tip.style.top = top + 'px';
+    }
+
+    function updateTip(){
+      var hv = hoveredIndex();
+      var idx = -1, anchor = null;
+      if (hv !== -1){
+        idx = hv;
+        anchor = pointHover !== -1 ? { x: pointerClient.x, y: pointerClient.y } : projectToScreen(hv);
+      } else if (focusIndex !== -1){
+        idx = focusIndex;
+        anchor = projectToScreen(focusIndex);
+      }
+      if (idx === -1){
+        tip.style.opacity = 0;
+        tipIndex = -1;
+        return;
+      }
+      if (tipIndex !== idx){ setTip(model.items[idx]); tipIndex = idx; }
+      placeTip(anchor.x, anchor.y);
+    }
+
+    function applyStates(now){
+      var hv = hoveredIndex();
+      for (var i = 0; i < meshes.length; i++){
+        var mesh = meshes[i], halo = halos[i], nameSp = nameSprites[i];
+        var k = animScale(i, now);
+        var scale = 1, opacity = 0.92;
+        if (hv !== -1){
+          if (i === hv){
+            scale = (i === focusIndex) ? 1.35 : 1.3;
+          } else {
+            opacity = focusIndex !== -1 ? 0.15 : 0.35;
+            if (i === focusIndex) scale = 1.35;
+          }
+        } else if (focusIndex !== -1){
+          if (i === focusIndex) scale = 1.35; else opacity = 0.15;
+        }
+        mesh.scale.setScalar(scale * k);
+        mesh.material.opacity = opacity;
+        halo.scale.setScalar(halo.userData.baseScale * scale * k);
+        halo.material.opacity = 0.55 * (opacity / 0.92);
+        halo.visible = k > 0;
+        var showName = model.showLabels === 'all'
+          || (model.showLabels === 'hover' && (i === hv || i === focusIndex));
+        nameSp.visible = showName && k > 0.5;
+        nameSp.material.opacity = opacity === 0.15 ? 0.35 : 1;
+        nameSp.position.y = mesh.position.y + model.items[i].radius * scale + 0.25;
+      }
+    }
+
+    function raycastAt(cx, cy){
+      var v = new THREE.Vector2((cx / innerWidth) * 2 - 1, -(cy / innerHeight) * 2 + 1);
+      raycaster.setFromCamera(v, camera);
+      var hits = raycaster.intersectObjects(meshes);
+      return hits.length ? hits[0].object.userData.index : -1;
+    }
+
+    renderer.domElement.addEventListener('pointermove', function(e){
+      if (e.pointerType === 'touch') return;
+      pointerClient.x = e.clientX;
+      pointerClient.y = e.clientY;
+      var hit = raycastAt(e.clientX, e.clientY);
+      if (hit !== pointHover){
+        pointHover = hit;
+        renderer.domElement.style.cursor = hit !== -1 ? 'pointer' : 'grab';
+        refreshHighlight();
+      }
+    });
+    renderer.domElement.addEventListener('pointerleave', function(){
+      if (pointHover !== -1){
+        pointHover = -1;
+        renderer.domElement.style.cursor = '';
+        refreshHighlight();
+      }
+    });
+
     /* ===== 工具栏与自转 ===== */
     var userPaused = reducedMotion;
     var resumeTimer = null;
@@ -304,15 +434,10 @@
     /* ===== 渲染循环 ===== */
     (function animate(now){
       requestAnimationFrame(animate);
-      for (var i = 0; i < meshes.length; i++){
-        var k = animScale(i, now);
-        meshes[i].scale.setScalar(k);
-        halos[i].scale.setScalar(halos[i].userData.baseScale * k);
-        halos[i].visible = k > 0;
-        nameSprites[i].visible = model.showLabels === 'all' && k > 0.5;
-      }
       controls.update();
+      applyStates(now);
       renderer.render(scene, camera);
+      updateTip();
     })(performance.now());
   }
 
