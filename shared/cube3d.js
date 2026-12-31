@@ -122,10 +122,18 @@
     makeEl('span', null, scaleNum).textContent = model.compositeRange.max.toFixed(1);
     makeEl('div', 'scale-cap', scaleBox).textContent = '综合分 · 球体颜色与大小';
     var legendToggle = makeEl('button', 'legend-toggle', legend);
-    var collapsed = window.innerWidth <= 720;
+    var narrowQuery = root.matchMedia('(max-width: 720px)');
+    var collapsed = narrowQuery.matches;
     if (collapsed) legend.classList.add('collapsed');
     function syncToggleText(){ legendToggle.textContent = collapsed ? '展开全部' : '收起'; }
     syncToggleText();
+    function onNarrowChange(e){
+      collapsed = e.matches;
+      legend.classList.toggle('collapsed', collapsed);
+      syncToggleText();
+    }
+    if (narrowQuery.addEventListener) narrowQuery.addEventListener('change', onNarrowChange);
+    else if (narrowQuery.addListener) narrowQuery.addListener(onNarrowChange);
     legendToggle.addEventListener('click', function(){
       collapsed = !collapsed;
       legend.classList.toggle('collapsed', collapsed);
@@ -176,11 +184,13 @@
     gridGeo.setAttribute('position', new THREE.Float32BufferAttribute(gridPos, 3));
     scene.add(new THREE.LineSegments(gridGeo, new THREE.LineBasicMaterial({color: 0x1a2333, transparent: true, opacity: 0.9})));
 
-    /* 刻度：score 0 在 -HALF 端，100 在 +HALF 端 */
+    /* 刻度：score 0 在 -HALF 端，100 在 +HALF 端
+       朝向/偏移/字号高度按默认视角（CAM_HOME）调校，保证刻度数字与轴标签互不重叠 */
+    var TICK_OFFSET = [0.42, 0.30, 0.36];
     var tickMarkPos = [];
     function axisTickEdge(ai, u){
       if (ai === 0) return { p: new THREE.Vector3(-HALF + u * CUBE_L, -HALF, HALF), dir: new THREE.Vector3(0, -1, 0) };
-      if (ai === 1) return { p: new THREE.Vector3(-HALF, -HALF + u * CUBE_L, HALF), dir: new THREE.Vector3(-1, 0, 0) };
+      if (ai === 1) return { p: new THREE.Vector3(-HALF, -HALF + u * CUBE_L, HALF), dir: new THREE.Vector3(-1, 0.08, 0).normalize() };
       return { p: new THREE.Vector3(-HALF, -HALF, -HALF + u * CUBE_L), dir: new THREE.Vector3(-1, -1, 0).normalize() };
     }
     model.axes.forEach(function(axis, ai){
@@ -188,8 +198,8 @@
         var e = axisTickEdge(ai, tk.score / 100);
         var q = e.p.clone().addScaledVector(e.dir, 0.14);
         tickMarkPos.push(e.p.x, e.p.y, e.p.z, q.x, q.y, q.z);
-        var sp = makeTextSprite(tk.text, {color: '#8b97aa', bold: false, height: 0.26, fontPx: 40});
-        sp.position.copy(e.p).addScaledVector(e.dir, 0.42);
+        var sp = makeTextSprite(tk.text, {color: '#8b97aa', bold: false, height: 0.23, fontPx: 40});
+        sp.position.copy(e.p).addScaledVector(e.dir, TICK_OFFSET[ai]);
         scene.add(sp);
       });
     });
@@ -197,11 +207,12 @@
     tickGeo.setAttribute('position', new THREE.Float32BufferAttribute(tickMarkPos, 3));
     scene.add(new THREE.LineSegments(tickGeo, new THREE.LineBasicMaterial({color: 0x4a5870})));
 
-    /* 轴标签：+X / +Y / +Z 外侧，顺序与坐标映射一致 */
+    /* 轴标签：+X / +Y / +Z 外侧，顺序与坐标映射一致
+       +Z（速度）标签略上移并贴近 +Z 面，避开沿 Z 棱分布的刻度数字与左侧 Y 轴刻度 */
     var axisLabelPos = [
       new THREE.Vector3(HALF + 0.9, 0, 0),
       new THREE.Vector3(0, HALF + 0.9, 0),
-      new THREE.Vector3(0, 0, HALF + 0.9),
+      new THREE.Vector3(0.1, 0.8, HALF + 0.8),
     ];
     model.axes.forEach(function(axis, ai){
       var main = makeTextSprite(axis.label, {color: axis.color, bold: true, height: 0.5, fontPx: 64});
