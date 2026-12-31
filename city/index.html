@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>自由职业落脚城市三维定位 · 生活成本/气候和自然环境/美食</title>
+<link rel="stylesheet" href="../shared/cube3d.css">
+</head>
+<body>
+<!--
+  自由职业落脚城市三维定位 · 数据快照：2026-12-31
+  生活成本（X，越低越好）：住宅平均租金，元/㎡·月
+    - 16 城（2025-12）：中指研究院《中国房地产指数系统百城价格指数报告（2025年12月）》50城住宅平均租金
+      https://fdc.fang.com/news/2026-01-04/54076188.htm
+    - 大理、威海（2025-11 挂牌均价）：中国房价行情平台（与中指 50 城样本口径不同，仅供参考）
+      https://www.creprice.cn/report/dali/2025-11.html
+      https://www.creprice.cn/report/weihai/2025-11.html
+    - 重庆为主城区口径（23.98）；威海另有第三方口径约 24 元/㎡·月
+  气候和自然环境（Y，越高越好，0–100 主观合成）：
+    - 气象：中国气象局 1991–2020 年气候常年值（年均温、1月/7月均温、相对湿度、年降水量）
+    - 空气质量：生态环境部 2025 年 1—12 月全国城市空气质量（综合指数、PM2.5）；威海/泉州取地方公报，三亚/海口取海南公报，大理为州口径（云南公报）
+    - 公式：0.35×空气 + 0.20×湿度 + 0.25×冬夏温度 + 0.20×四季分明，逐子项换算后四舍五入
+      A = clamp((4.5 − 综合指数) / 3.0 × 100, 0, 100)
+      H = clamp(100 − max(0, 相对湿度% − 65) × 5, 0, 100)
+      T = 100 − 5 × [max(0, 5 − 1月均温) + max(0, 1月均温 − 12) + max(0, 22 − 7月均温) + max(0, 7月均温 − 27)]
+      S = clamp(100 − max(0, 18 − (7月均温 − 1月均温)) × 5, 0, 100)
+    - 来源：https://finance.sina.com.cn/jjxw/2026-01-28/doc-inhiwahw4921217.shtml
+      威海 https://www.weihai.gov.cn/art/2026/6/5/art_58817_6403049.html
+      泉州 https://sthjj.quanzhou.gov.cn/xxgk/gzdt/qxdt/202606/t20260605_3297849.htm
+  美食（Z，越高越好，0–100 主观合成）：
+    - 2025 大众点评必吃榜各城上榜数（144 城 3091 家，大理按大理州 12 家）https://36kr.com/newsflashes/3351751345042048
+    - 2025 黑珍珠餐厅指南各城上榜数（成都 19、杭州 18、苏州 8、厦门/西安/重庆 6、长沙 5、昆明 4、福州/泉州/三亚 2，其余 0）http://www.163.com/tech/article/JLA04C3800098IEO.html
+    - 地方风味为 0–100 主观分；food = round(0.5 × min(100, 10×√N) + 0.25 × min(100, B/19×100) + 0.25 × F)
+  综合分：weights { cost: 1, climate: 1, food: 1 }，模板逐轴按 18 城 min/max 归一化到 0–100 后等权平均。
+-->
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="../shared/cube-core.js"></script>
+<script src="../shared/cube3d.js"></script>
+<script>
+Cube3D.mount({
+  title: '自由职业落脚城市三维定位',
+  subtitle: '拖拽旋转 · 滚轮缩放 · 悬停看数值',
+  note: '生活成本＝2025-12 住宅平均租金（中指研究院 50 城；大理/威海为中国房价行情平台 2025-11 挂牌均价）· 气候和自然环境、美食为 0–100 主观合成（空气质量：生态环境部 2025；气象：1991–2020 常年值；美食：2025 必吃榜/黑珍珠）· 快照 2026-12-31',
+  axes: [
+    { key: 'cost',    label: '生活成本',       unit: '元/㎡·月', better: 'low',  color: '#8fd36b' },
+    { key: 'climate', label: '气候和自然环境', unit: '分',      better: 'high', color: '#46b0e0' },
+    { key: 'food',    label: '美食',           unit: '分',      better: 'high', color: '#f2c744' },
+  ],
+  weights: { cost: 1, climate: 1, food: 1 },
+  showLabels: 'all',
+  items: [
+    { name: '昆明', cost: 20.88, climate: 76, food: 52 },
+    { name: '大理', cost: 25.90, climate: 81, food: 37 },
+    { name: '成都', cost: 32.23, climate: 60, food: 99 },
+    { name: '重庆', cost: 23.98, climate: 63, food: 80 },
+    { name: '杭州', cost: 48.82, climate: 64, food: 84 },
+    { name: '苏州', cost: 33.85, climate: 64, food: 72 },
+    { name: '厦门', cost: 39.10, climate: 72, food: 62 },
+    { name: '泉州', cost: 22.70, climate: 70, food: 49 },
+    { name: '福州', cost: 32.47, climate: 78, food: 54 },
+    { name: '青岛', cost: 25.90, climate: 69, food: 52 },
+    { name: '威海', cost: 16.34, climate: 81, food: 33 },
+    { name: '大连', cost: 29.01, climate: 71, food: 49 },
+    { name: '长沙', cost: 25.29, climate: 60, food: 61 },
+    { name: '贵阳', cost: 20.17, climate: 73, food: 49 },
+    { name: '西安', cost: 24.62, climate: 56, food: 70 },
+    { name: '珠海', cost: 34.65, climate: 62, food: 40 },
+    { name: '海口', cost: 26.47, climate: 58, food: 39 },
+    { name: '三亚', cost: 41.10, climate: 55, food: 39 },
+  ],
+});
+</script>
+</body>
+</html>
