@@ -211,7 +211,8 @@
     gridGeo.setAttribute('position', new THREE.Float32BufferAttribute(gridPos, 3));
     scene.add(new THREE.LineSegments(gridGeo, new THREE.LineBasicMaterial({color: 0x1a2333, transparent: true, opacity: 0.9})));
 
-    /* 刻度：score 0 在 -HALF 端，100 在 +HALF 端
+    /* 刻度：u 0 在原点角 (-HALF, -HALF, HALF)（各轴最小值），u 1 在棱的另一端（最大值）
+       三条棱从原点角沿 +X / +Y / −Z 射出
        朝向/偏移/字号高度按默认视角（CAM_HOME）调校，保证刻度数字与轴标签互不重叠 */
     var TICK_OFFSET = [0.42, 0.30, 0.36];
     var tickMarkPos = [];
@@ -219,11 +220,11 @@
     function axisTickEdge(ai, u){
       if (ai === 0) return { p: new THREE.Vector3(-HALF + u * CUBE_L, -HALF, HALF), dir: new THREE.Vector3(0, -1, 0) };
       if (ai === 1) return { p: new THREE.Vector3(-HALF, -HALF + u * CUBE_L, HALF), dir: new THREE.Vector3(-1, 0.08, 0).normalize() };
-      return { p: new THREE.Vector3(-HALF, -HALF, -HALF + u * CUBE_L), dir: new THREE.Vector3(-1, -1, 0).normalize() };
+      return { p: new THREE.Vector3(-HALF, -HALF, HALF - u * CUBE_L), dir: new THREE.Vector3(-1, -1, 0).normalize() };
     }
     model.axes.forEach(function(axis, ai){
       axis.ticks.forEach(function(tk){
-        var e = axisTickEdge(ai, tk.score / 100);
+        var e = axisTickEdge(ai, tk.u);
         var q = e.p.clone().addScaledVector(e.dir, 0.14);
         tickMarkPos.push(e.p.x, e.p.y, e.p.z, q.x, q.y, q.z);
         var sp = makeTextSprite(tk.text, {color: '#8b97aa', bold: false, height: 0.23, fontPx: 40});
@@ -295,7 +296,7 @@
     }
     fitAxisLabels();
 
-    /* 原点：三条带刻度棱的交汇角 (-HALF, -HALF, HALF)
+    /* 原点：三条带刻度棱的交汇角 (-HALF, -HALF, HALF)，即三轴最小值角
        白色小圆点 + 右上方「原点」文字，避开该角附近的刻度数字 */
     var originPos = new THREE.Vector3(-HALF, -HALF, HALF);
     var originDot = new THREE.Mesh(

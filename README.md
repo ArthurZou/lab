@@ -60,4 +60,6 @@ Cube3D.mount({
 </html>
 ```
 
+方向规则：三条轴都按原始值从立方体原点角沿各自刻度棱向外从小到大摆位和显示刻度；`better: 'high' | 'low'` 只决定综合分、排名、颜色、大小的好坏方向与方向文案（越高越好 / 越低越好），不改变摆位和刻度顺序。
+
 配置示例见 [`cube/index.html`](cube/index.html)，完整字段说明见设计文档 [`docs/superpowers/specs/2026-12-31-cube-template-design.md`](docs/superpowers/specs/2026-12-31-cube-template-design.md)。

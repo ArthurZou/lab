@@ -43,11 +43,11 @@ test('low 轴反向归一化：min→100, max→0', function(){
   approx(m.items[2].score.b, 50);
 });
 
-test('坐标映射：按 axes 顺序 x/y/z，0 分→-2，100 分→+2', function(){
+test('坐标映射：原始值 min→原点角端，max→棱另一端（X/Y 正向、Z 反向）', function(){
   const m = CubeCore.buildModel(baseConfig());
-  assert.deepStrictEqual(m.items[0].pos, [-2, -2, 2]);
-  assert.deepStrictEqual(m.items[1].pos, [0, 2, -2]);
-  assert.deepStrictEqual(m.items[2].pos, [2, 0, 2]);
+  assert.deepStrictEqual(m.items[0].pos, [-2, 2, -2]);
+  assert.deepStrictEqual(m.items[1].pos, [0, -2, 2]);
+  assert.deepStrictEqual(m.items[2].pos, [2, 0, -2]);
 });
 
 test('等值轴与单条数据：得分 50，坐标 0，无 NaN', function(){
@@ -225,11 +225,11 @@ test('相对映射：全部综合分相等时取 t=0.5、半径 0.20', function(
   assert.strictEqual(flat.items[0].color, CubeCore.colorAt(0.5));
 });
 
-test('刻度：5 个、score 0..100、high 轴原始值递增且端点等于 min/max', function(){
+test('刻度：5 个、u 0..1、high 轴原始值递增且端点等于 min/max', function(){
   const m = CubeCore.buildModel(baseConfig());
   const axisA = m.axes[0];
   assert.strictEqual(axisA.ticks.length, 5);
-  assert.deepStrictEqual(axisA.ticks.map(function(t){ return t.score; }), [0, 25, 50, 75, 100]);
+  assert.deepStrictEqual(axisA.ticks.map(function(t){ return t.u; }), [0, 0.25, 0.5, 0.75, 1]);
   approx(axisA.ticks[0].raw, 10);
   approx(axisA.ticks[2].raw, 20);
   approx(axisA.ticks[4].raw, 30);
@@ -239,13 +239,14 @@ test('刻度：5 个、score 0..100、high 轴原始值递增且端点等于 min
   assert.strictEqual(axisA.max, 30);
 });
 
-test('刻度：low 轴原始值递减且端点等于 max/min', function(){
+test('刻度：low 轴也从小到大（原始值递增、端点等于 min/max）', function(){
   const m = CubeCore.buildModel(baseConfig());
   const axisB = m.axes[1];
-  approx(axisB.ticks[0].raw, 5);
-  approx(axisB.ticks[4].raw, 1);
-  for (let i = 1; i < 5; i++) assert.ok(axisB.ticks[i].raw < axisB.ticks[i - 1].raw);
-  assert.deepStrictEqual(axisB.ticks.map(function(t){ return t.text; }), ['5', '4', '3', '2', '1']);
+  assert.deepStrictEqual(axisB.ticks.map(function(t){ return t.u; }), [0, 0.25, 0.5, 0.75, 1]);
+  approx(axisB.ticks[0].raw, 1);
+  approx(axisB.ticks[4].raw, 5);
+  for (let i = 1; i < 5; i++) assert.ok(axisB.ticks[i].raw > axisB.ticks[i - 1].raw);
+  assert.deepStrictEqual(axisB.ticks.map(function(t){ return t.text; }), ['1', '2', '3', '4', '5']);
 });
 
 test('刻度文字：小数步长自动取位，互不相同且无长尾浮点', function(){
@@ -264,6 +265,7 @@ test('刻度：等值轴 5 个刻度都显示该值', function(){
     { name: 'B', a: 2.5, b: 2, c: 1 },
   ]}));
   assert.deepStrictEqual(m.axes[0].ticks.map(function(t){ return t.text; }), ['2.5', '2.5', '2.5', '2.5', '2.5']);
+  assert.deepStrictEqual(m.axes[0].ticks.map(function(t){ return t.u; }), [0, 0.25, 0.5, 0.75, 1]);
   assert.strictEqual(m.axes[0].min, 2.5);
   assert.strictEqual(m.axes[0].max, 2.5);
 });

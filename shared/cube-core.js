@@ -5,6 +5,10 @@
   'use strict';
 
   var L = 4;
+  /* 三条刻度棱从原点角 (-L/2, -L/2, +L/2) 沿 +X / +Y / −Z 射出，原始值一律从原点角向外递增 */
+  var AXIS_ORIGIN = [-L / 2, -L / 2, L / 2];
+  var AXIS_SIGN = [1, 1, -1];
+  var TICK_US = [0, 0.25, 0.5, 0.75, 1];
   var DEFAULT_COLORS = ['#8fd36b', '#46b0e0', '#f2c744'];
   var RADIUS_MIN = 0.13, RADIUS_MAX = 0.27;
   var STOPS = [[30,51,88],[47,127,208],[70,176,224],[143,211,107],[242,199,68],[242,128,60]];
@@ -12,6 +16,17 @@
   function isObject(v){ return v !== null && typeof v === 'object' && !Array.isArray(v); }
   function isFiniteNumber(v){ return typeof v === 'number' && Number.isFinite(v); }
   function nonEmptyString(v){ return typeof v === 'string' && v.trim() !== ''; }
+
+  /* 原始值 ↔ 轴占比（0=最小值，1=最大值；等值轴取 0.5） */
+  function rawToFrac(v, min, max){
+    return max === min ? 0.5 : (v - min) / (max - min);
+  }
+  function fracToRaw(u, min, max){
+    return max === min ? min : min + (max - min) * u;
+  }
+  function axisCoord(ai, u){
+    return AXIS_ORIGIN[ai] + AXIS_SIGN[ai] * L * u;
+  }
 
   function validateConfig(config){
     if (!isObject(config)) throw new Error('配置必须是一个对象');
@@ -144,15 +159,13 @@
 
     var items = rows.map(function(r){
       var raw = {}, score = {}, pos = [];
-      axesCfg.forEach(function(a){
+      axesCfg.forEach(function(a, ai){
         var v = r.item[a.key];
         var rg = ranges[a.key];
-        var s = rg.max === rg.min ? 50 : (a.better === 'low'
-          ? (rg.max - v) / (rg.max - rg.min) * 100
-          : (v - rg.min) / (rg.max - rg.min) * 100);
+        var u = rawToFrac(v, rg.min, rg.max);
         raw[a.key] = v;
-        score[a.key] = s;
-        pos.push((s / 100 - 0.5) * L);
+        score[a.key] = (a.better === 'low' ? 1 - u : u) * 100;
+        pos.push(axisCoord(ai, u));
       });
       var composite = 0;
       axesCfg.forEach(function(a){ composite += weights[a.key] * score[a.key]; });
@@ -186,15 +199,12 @@
     var axes = axesCfg.map(function(a){
       var rg = ranges[a.key];
       var flat = rg.max === rg.min;
-      var scores = [0, 25, 50, 75, 100];
-      var rawTicks = scores.map(function(score){
-        return flat ? rg.min : (a.better === 'low'
-          ? rg.max - (rg.max - rg.min) * score / 100
-          : rg.min + (rg.max - rg.min) * score / 100);
+      var rawTicks = TICK_US.map(function(u){
+        return fracToRaw(u, rg.min, rg.max);
       });
       var decimals = flat ? 0 : pickDecimals(rawTicks);
       var ticks = rawTicks.map(function(raw, i){
-        return { score: scores[i], raw: raw, text: flat ? formatRaw(raw) : tickText(raw, decimals) };
+        return { u: TICK_US[i], raw: raw, text: flat ? formatRaw(raw) : tickText(raw, decimals) };
       });
       var directionText = a.better === 'low' ? '越低越好' : '越高越好';
       return {

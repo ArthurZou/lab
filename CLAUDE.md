@@ -24,7 +24,7 @@ Requires network access: Three.js r128 and OrbitControls are loaded from jsDeliv
 
 ## Architecture
 
-- **`shared/cube-core.js`** — pure data logic, no DOM/THREE: config validation, per-axis normalization to 0–100 (`better: 'high' | 'low'`), cube coordinates (`L = 4`, all axes "better = outward"), weighted composite + rank, color/radius mapping, ticks. UMD-style: `window.CubeCore` in browser, `require()` in Node.
+- **`shared/cube-core.js`** — pure data logic, no DOM/THREE: config validation, per-axis normalization to 0–100 (`better: 'high' | 'low'`; `better` only affects scoring and direction text), cube coordinates (`L = 4`; raw values always run min→max outward from the origin corner `(-2,-2,+2)` along the +X/+Y/−Z tick edges), weighted composite + rank, color/radius mapping, ticks. UMD-style: `window.CubeCore` in browser, `require()` in Node.
 - **`shared/cube3d.js`** — rendering + UI: exposes `Cube3D.mount(config)`. Creates HUD/legend/toolbar/tooltip/overlay DOM, Three scene (wireframe cube, back-face grids, ticks, two-line axis labels, glowing spheres, entrance animation), OrbitControls, hover linkage, click focus/isolate, tooltip, auto-rotate/reset, responsive/reduced-motion/error states.
 - **`shared/cube3d.css`** — all styles + design tokens (`--bg`, `--accent`, `--text`, `--sub`, `--panel`, `--border`), dark palette (`#0d1017` background, `#f2c744` accent).
 - **`cube/index.html`** — reference page: HTML skeleton + `Cube3D.mount({...})` config only. New 3D comparison pages copy this skeleton into `<slug>/index.html` and change the config.
@@ -33,7 +33,7 @@ Requires network access: Three.js r128 and OrbitControls are loaded from jsDeliv
 
 ## Notes
 
-- Axis order is coupled: `axes[0] → X`, `axes[1] → Y`, `axes[2] → Z` drives coordinates, axis label positions, and tick edge placement.
+- Axis order is coupled: `axes[0] → X`, `axes[1] → Y`, `axes[2] → Z` drives coordinates, axis label positions, and tick edge placement. The three tick edges radiate from the origin corner `(-2,-2,+2)` along +X, +Y, −Z, so every axis reads small→large outward from the origin (the origin corner is the per-axis minimum); `better` never flips geometry or tick order.
 - Item positions, ticks and tooltip values come from `CubeCore.buildModel`; the view never normalizes data itself.
 - UI text is Chinese — keep new labels/tooltips in Chinese.
 - `prefers-reduced-motion` disables the entrance animation and auto-rotate by default.
