@@ -17,7 +17,7 @@
     if (config.subtitle !== undefined && typeof config.subtitle !== 'string') throw new Error('subtitle 必须是字符串');
     if (config.note !== undefined && typeof config.note !== 'string') throw new Error('note 必须是字符串');
     if (!Array.isArray(config.axes) || config.axes.length !== 3) throw new Error('axes 必须是恰好 3 条轴的数组');
-    var seen = {};
+    var seen = Object.create(null);
     config.axes.forEach(function(axis, i){
       if (!isObject(axis)) throw new Error('axes[' + i + '] 必须是对象');
       if (!nonEmptyString(axis.key)) throw new Error('axes[' + i + '].key 必须是非空字符串');

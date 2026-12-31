@@ -105,13 +105,14 @@ test('脏数据行被跳过并记录 warnings，sourceIndex 保留', function(){
     { name: '缺字段', a: 1, b: 1 },
     { name: '字符串', a: '5', b: 1, c: 1 },
     { name: 'NaN', a: NaN, b: 1, c: 1 },
+    { name: 'Infinity', a: Infinity, b: 1, c: 1 },
     { name: '正常', a: 10, b: 2, c: 20 },
   ]});
   const m = CubeCore.buildModel(cfg);
   assert.strictEqual(m.items.length, 1);
   assert.strictEqual(m.items[0].name, '正常');
-  assert.strictEqual(m.items[0].sourceIndex, 5);
-  assert.strictEqual(m.warnings.length, 5);
+  assert.strictEqual(m.items[0].sourceIndex, 6);
+  assert.strictEqual(m.warnings.length, 6);
   m.warnings.forEach(function(w){ assert.ok(/^items\[\d+\] 已跳过：/.test(w)); });
 });
 
@@ -176,6 +177,20 @@ test('配置错误：items 非数组', function(){
 test('配置错误：legendTop 非正整数', function(){
   const cfg = baseConfig(); cfg.legendTop = 0;
   assert.throws(function(){ CubeCore.buildModel(cfg); }, /legendTop/);
+});
+
+test('配置错误：原型链同名轴 key（toString）不被误判为重复', function(){
+  const cfg = baseConfig({ items: [{ name: 'A', toString: 1, b: 2, c: 3 }] });
+  cfg.axes[0] = { key: 'toString', label: 'T', better: 'high' };
+  const m = CubeCore.buildModel(cfg);
+  assert.strictEqual(m.items.length, 1);
+  assert.strictEqual(m.items[0].raw.toString, 1);
+});
+
+test('配置错误：weights 含原型链同名未知 key（toString）', function(){
+  const cfg = baseConfig();
+  cfg.weights = { a: 1, b: 1, c: 1, toString: 1 };
+  assert.throws(function(){ CubeCore.buildModel(cfg); }, /weights/);
 });
 
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
