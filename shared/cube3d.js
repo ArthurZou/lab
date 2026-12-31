@@ -47,6 +47,7 @@
     var sp = new THREE.Sprite(mat);
     var worldH = opts.height || 0.42;
     sp.scale.set(worldH * w / h, worldH, 1);
+    sp.userData = {worldW: worldH * w / h, worldH: worldH};
     return sp;
   }
 
@@ -214,6 +215,7 @@
        朝向/偏移/字号高度按默认视角（CAM_HOME）调校，保证刻度数字与轴标签互不重叠 */
     var TICK_OFFSET = [0.42, 0.30, 0.36];
     var tickMarkPos = [];
+    var staticLabelSprites = []; /* 刻度数字、轴标签、原点文字：名称标签布局时的静态障碍 */
     function axisTickEdge(ai, u){
       if (ai === 0) return { p: new THREE.Vector3(-HALF + u * CUBE_L, -HALF, HALF), dir: new THREE.Vector3(0, -1, 0) };
       if (ai === 1) return { p: new THREE.Vector3(-HALF, -HALF + u * CUBE_L, HALF), dir: new THREE.Vector3(-1, 0.08, 0).normalize() };
@@ -227,19 +229,21 @@
         var sp = makeTextSprite(tk.text, {color: '#8b97aa', bold: false, height: 0.23, fontPx: 40});
         sp.position.copy(e.p).addScaledVector(e.dir, TICK_OFFSET[ai]);
         scene.add(sp);
+        staticLabelSprites.push(sp);
       });
     });
     var tickGeo = new THREE.BufferGeometry();
     tickGeo.setAttribute('position', new THREE.Float32BufferAttribute(tickMarkPos, 3));
     scene.add(new THREE.LineSegments(tickGeo, new THREE.LineBasicMaterial({color: 0x4a5870})));
 
-    /* 轴标签：+X / +Y / +Z 外侧，顺序与坐标映射一致
-       +Z（速度）标签略上移并贴近 +Z 面，避开沿 Z 棱分布的刻度数字与左侧 Y 轴刻度 */
+    /* 轴标签：贴近各自带刻度的棱，顺序与坐标映射一致（axes[0]→X、[1]→Y、[2]→Z）
+       X 在前底刻度棱下方居中；Y 在左前竖刻度棱顶端上方；Z 在左下刻度棱中段上方外侧 */
     var axisLabelPos = [
-      new THREE.Vector3(HALF + 0.9, 0, 0),
-      new THREE.Vector3(0, HALF + 0.9, 0),
-      new THREE.Vector3(0.1, 0.8, HALF + 0.8),
+      new THREE.Vector3(0, -3.25, HALF),
+      new THREE.Vector3(-2.4, 2.7, HALF),
+      new THREE.Vector3(-3.2, -1.8, -0.3),
     ];
+    var axisLabelGroups = [];
     model.axes.forEach(function(axis, ai){
       var main = makeTextSprite(axis.label, {color: axis.color, bold: true, height: 0.5, fontPx: 64});
       main.position.copy(axisLabelPos[ai]).add(new THREE.Vector3(0, 0.24, 0));
@@ -247,7 +251,63 @@
       var sub = makeTextSprite(axis.subText, {color: '#9aa6b8', bold: false, height: 0.24, fontPx: 36});
       sub.position.copy(axisLabelPos[ai]).add(new THREE.Vector3(0, -0.2, 0));
       scene.add(sub);
+      staticLabelSprites.push(main, sub);
+      axisLabelGroups.push({main: main, sub: sub, anchor: axisLabelPos[ai]});
     });
+
+    /* 轴标签适配视口：窄屏时把超出左右/上下边缘的标签整体平移回视口内（保持贴着刻度棱的相对关系） */
+    function fitAxisLabels(){
+      camera.updateMatrixWorld();
+      var fwdFit = new THREE.Vector3();
+      camera.getWorldDirection(fwdFit);
+      var rightFit = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+      var upFit = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
+      var tanHalfFit = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+      var v = new THREE.Vector3();
+      function boxOf(sp){
+        v.copy(sp.position).project(camera);
+        var sx = (v.x + 1) / 2 * innerWidth, sy = (1 - v.y) / 2 * innerHeight;
+        var depth = v.copy(sp.position).sub(camera.position).dot(fwdFit);
+        var pxPerWorld = innerHeight / (2 * depth * tanHalfFit);
+        var hw = sp.userData.worldW * pxPerWorld / 2, hh = sp.userData.worldH * pxPerWorld / 2;
+        return [sx - hw, sy - hh, sx + hw, sy + hh];
+      }
+      axisLabelGroups.forEach(function(g){
+        g.main.position.copy(g.anchor).add(new THREE.Vector3(0, 0.24, 0));
+        g.sub.position.copy(g.anchor).add(new THREE.Vector3(0, -0.2, 0));
+        var b1 = boxOf(g.main), b2 = boxOf(g.sub);
+        var minX = Math.min(b1[0], b2[0]), maxX = Math.max(b1[2], b2[2]);
+        var minY = Math.min(b1[1], b2[1]), maxY = Math.max(b1[3], b2[3]);
+        var pad = 8, dx = 0, dy = 0;
+        if (minX < pad) dx = pad - minX;
+        else if (maxX > innerWidth - pad) dx = innerWidth - pad - maxX;
+        if (minY < pad) dy = pad - minY;
+        else if (maxY > innerHeight - pad) dy = innerHeight - pad - maxY;
+        if (!dx && !dy) return;
+        var depth = v.copy(g.anchor).sub(camera.position).dot(fwdFit);
+        var pxPerWorld = innerHeight / (2 * depth * tanHalfFit);
+        var off = new THREE.Vector3()
+          .addScaledVector(rightFit, dx / pxPerWorld)
+          .addScaledVector(upFit, -dy / pxPerWorld);
+        g.main.position.add(off);
+        g.sub.position.add(off);
+      });
+    }
+    fitAxisLabels();
+
+    /* 原点：三条带刻度棱的交汇角 (-HALF, -HALF, HALF)
+       白色小圆点 + 右上方「原点」文字，避开该角附近的刻度数字 */
+    var originPos = new THREE.Vector3(-HALF, -HALF, HALF);
+    var originDot = new THREE.Mesh(
+      new THREE.SphereGeometry(0.07, 16, 16),
+      new THREE.MeshBasicMaterial({color: 0xe8edf5})
+    );
+    originDot.position.copy(originPos);
+    scene.add(originDot);
+    var originSp = makeTextSprite('原点', {color: '#e8edf5', bold: true, height: 0.26, fontPx: 40});
+    originSp.position.copy(originPos).add(new THREE.Vector3(0.7, 0.3, 0));
+    scene.add(originSp);
+    staticLabelSprites.push(originSp);
 
     /* 数据点：球体 + 光晕 + 名称精灵 */
     var haloTexture = makeHaloTexture();
@@ -345,6 +405,106 @@
       placeTip(anchor.x, anchor.y);
     }
 
+    /* ===== 名称标签屏幕空间布局：避开刻度/轴标签/原点文字、其它球体与已放置名称 ===== */
+    var labelOrder = ranked.map(function(e){ return e.index; });
+    var LABEL_ANGLES = [-Math.PI / 2, Math.PI / 2, 0, Math.PI, -Math.PI / 4, -3 * Math.PI / 4, Math.PI / 4, 3 * Math.PI / 4];
+    var LABEL_EXTRAS = [0, 12, 26, 44, 66];
+    var _right = new THREE.Vector3(), _up = new THREE.Vector3(), _fwd = new THREE.Vector3();
+    var _v = new THREE.Vector3(), _labelTarget = new THREE.Vector3();
+
+    function boxesHit(a, b){
+      return !(a[2] < b[0] || b[2] < a[0] || a[3] < b[1] || b[3] < a[1]);
+    }
+
+    function spriteScreenBox(sp, tanHalf){
+      _v.copy(sp.position).project(camera);
+      var sx = (_v.x + 1) / 2 * innerWidth;
+      var sy = (1 - _v.y) / 2 * innerHeight;
+      var depth = _v.copy(sp.position).sub(camera.position).dot(_fwd);
+      var pxPerWorld = innerHeight / (2 * depth * tanHalf);
+      var hw = sp.userData.worldW * pxPerWorld / 2 + 1;
+      var hh = sp.userData.worldH * pxPerWorld / 2 + 1;
+      return [sx - hw, sy - hh, sx + hw, sy + hh];
+    }
+
+    function layoutNames(){
+      camera.updateMatrixWorld();
+      camera.getWorldDirection(_fwd);
+      _right.setFromMatrixColumn(camera.matrixWorld, 0);
+      _up.setFromMatrixColumn(camera.matrixWorld, 1);
+      var tanHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+      var obstacles = [], dots = [];
+      staticLabelSprites.forEach(function(sp){ obstacles.push(spriteScreenBox(sp, tanHalf)); });
+      meshes.forEach(function(mesh, i){
+        _v.copy(mesh.position).project(camera);
+        var sx = (_v.x + 1) / 2 * innerWidth;
+        var sy = (1 - _v.y) / 2 * innerHeight;
+        var depth = _v.copy(mesh.position).sub(camera.position).dot(_fwd);
+        var pxPerWorld = innerHeight / (2 * depth * tanHalf);
+        var r = model.items[i].radius * mesh.scale.x * pxPerWorld + 2;
+        dots.push([sx - r, sy - r, sx + r, sy + r]);
+      });
+      function blocked(box, selfIndex){
+        for (var a = 0; a < obstacles.length; a++) if (boxesHit(box, obstacles[a])) return true;
+        for (var d = 0; d < dots.length; d++){
+          if (d !== selfIndex && boxesHit(box, dots[d])) return true;
+        }
+        return false;
+      }
+      for (var oi = 0; oi < labelOrder.length; oi++){
+        var i = labelOrder[oi];
+        var sp = nameSprites[i];
+        if (!sp.visible){
+          sp.userData.layoutInit = false;
+          continue;
+        }
+        var mesh = meshes[i], it = model.items[i];
+        var dot = mesh.position;
+        _v.copy(dot).project(camera);
+        var sx = (_v.x + 1) / 2 * innerWidth;
+        var sy = (1 - _v.y) / 2 * innerHeight;
+        var depth = _v.copy(dot).sub(camera.position).dot(_fwd);
+        var pxPerWorld = innerHeight / (2 * depth * tanHalf);
+        var hw = sp.userData.worldW * pxPerWorld / 2;
+        var hh = sp.userData.worldH * pxPerWorld / 2;
+        var rr = it.radius * mesh.scale.x * pxPerWorld;
+        var gap = 5;
+        var pick = null, pickBox = null;
+        for (var ex = 0; ex < LABEL_EXTRAS.length && !pick; ex++){
+          for (var ai = 0; ai < LABEL_ANGLES.length && !pick; ai++){
+            var ang = LABEL_ANGLES[ai];
+            var c = Math.cos(ang), s = Math.sin(ang);
+            var reach = rr + gap + Math.abs(c) * hw + Math.abs(s) * hh + LABEL_EXTRAS[ex];
+            var ox = c * reach, oy = s * reach;
+            var cx = sx + ox, cy = sy + oy;
+            var box = [cx - hw - 2, cy - hh - 2, cx + hw + 2, cy + hh + 2];
+            if (box[0] < 4 || box[2] > innerWidth - 4 || box[1] < 4 || box[3] > innerHeight - 4) continue;
+            if (!blocked(box, i)){ pick = [ox, oy]; pickBox = box; }
+          }
+        }
+        if (!pick){
+          var upReach = rr + gap + hh;
+          for (var k = 0; k <= 6; k++){
+            var oy2 = -(upReach + k * (hh * 2 + 3));
+            var cx2 = sx, cy2 = sy + oy2;
+            var box2 = [cx2 - hw - 2, cy2 - hh - 2, cx2 + hw + 2, cy2 + hh + 2];
+            pick = [0, oy2]; pickBox = box2;
+            if (!blocked(box2, i)) break;
+          }
+        }
+        obstacles.push(pickBox);
+        _labelTarget.copy(dot)
+          .addScaledVector(_right, pick[0] / pxPerWorld)
+          .addScaledVector(_up, -pick[1] / pxPerWorld);
+        if (!sp.userData.layoutInit || reducedMotion){
+          sp.position.copy(_labelTarget);
+          sp.userData.layoutInit = true;
+        } else {
+          sp.position.lerp(_labelTarget, 0.25);
+        }
+      }
+    }
+
     function applyStates(now){
       var hv = hoveredIndex();
       for (var i = 0; i < meshes.length; i++){
@@ -370,7 +530,6 @@
           || (model.showLabels === 'hover' && (i === hv || i === focusIndex));
         nameSp.visible = showName && k > 0.5;
         nameSp.material.opacity = opacity === 0.15 ? 0.35 : 1;
-        nameSp.position.y = mesh.position.y + model.items[i].radius * scale + 0.25;
       }
     }
 
@@ -428,6 +587,7 @@
       camera.position.set(CAM_HOME[0], CAM_HOME[1], CAM_HOME[2]);
       controls.target.set(0, 0, 0);
       controls.update();
+      fitAxisLabels();
       refreshHighlight();
     };
 
@@ -436,6 +596,7 @@
       camera.aspect = innerWidth / innerHeight;
       camera.updateProjectionMatrix();
       renderer.setSize(innerWidth, innerHeight);
+      fitAxisLabels();
     });
 
     /* ===== 点击聚焦 ===== */
@@ -488,6 +649,7 @@
       }
       controls.update();
       applyStates(now);
+      layoutNames();
       renderer.render(scene, camera);
       updateTip();
     })(performance.now());
