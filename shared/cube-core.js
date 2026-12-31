@@ -1,0 +1,169 @@
+(function(root, factory){
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.CubeCore = factory();
+})(typeof self !== 'undefined' ? self : this, function(){
+  'use strict';
+
+  var L = 4;
+  var DEFAULT_COLORS = ['#8fd36b', '#46b0e0', '#f2c744'];
+
+  function isObject(v){ return v !== null && typeof v === 'object' && !Array.isArray(v); }
+  function isFiniteNumber(v){ return typeof v === 'number' && Number.isFinite(v); }
+  function nonEmptyString(v){ return typeof v === 'string' && v.trim() !== ''; }
+
+  function validateConfig(config){
+    if (!isObject(config)) throw new Error('配置必须是一个对象');
+    if (!nonEmptyString(config.title)) throw new Error('title 必须是非空字符串');
+    if (config.subtitle !== undefined && typeof config.subtitle !== 'string') throw new Error('subtitle 必须是字符串');
+    if (config.note !== undefined && typeof config.note !== 'string') throw new Error('note 必须是字符串');
+    if (!Array.isArray(config.axes) || config.axes.length !== 3) throw new Error('axes 必须是恰好 3 条轴的数组');
+    var seen = {};
+    config.axes.forEach(function(axis, i){
+      if (!isObject(axis)) throw new Error('axes[' + i + '] 必须是对象');
+      if (!nonEmptyString(axis.key)) throw new Error('axes[' + i + '].key 必须是非空字符串');
+      if (seen[axis.key]) throw new Error('axes 的 key 重复：' + axis.key);
+      seen[axis.key] = true;
+      if (!nonEmptyString(axis.label)) throw new Error('axes[' + i + '].label 必须是非空字符串');
+      if (axis.unit !== undefined && typeof axis.unit !== 'string') throw new Error('axes[' + i + '].unit 必须是字符串');
+      if (axis.better !== undefined && axis.better !== 'high' && axis.better !== 'low') {
+        throw new Error('axes[' + i + '].better 只能是 "high" 或 "low"');
+      }
+      if (axis.color !== undefined && !nonEmptyString(axis.color)) throw new Error('axes[' + i + '].color 必须是非空字符串');
+    });
+    if (config.weights !== undefined){
+      if (!isObject(config.weights)) throw new Error('weights 必须是对象');
+      Object.keys(config.weights).forEach(function(k){
+        if (!seen[k]) throw new Error('weights 含未知轴 "' + k + '"');
+      });
+      var sum = 0;
+      config.axes.forEach(function(axis){
+        var w = config.weights[axis.key];
+        if (!isFiniteNumber(w) || w < 0) throw new Error('weights.' + axis.key + ' 必须是有限非负数');
+        sum += w;
+      });
+      if (!(sum > 0)) throw new Error('weights 总和必须大于 0');
+    }
+    if (config.legendTop !== undefined && !(Number.isInteger(config.legendTop) && config.legendTop >= 1)) {
+      throw new Error('legendTop 必须是正整数');
+    }
+    if (config.showLabels !== undefined && ['hover', 'all', 'none'].indexOf(config.showLabels) === -1) {
+      throw new Error('showLabels 只能是 "hover" | "all" | "none"');
+    }
+    if (!Array.isArray(config.items)) throw new Error('items 必须是数组');
+  }
+
+  function resolveAxes(config){
+    return config.axes.map(function(a, i){
+      return {
+        key: a.key,
+        label: a.label,
+        unit: a.unit || '',
+        better: a.better || 'high',
+        color: a.color || DEFAULT_COLORS[i],
+      };
+    });
+  }
+
+  function normalizeWeights(axes, weights){
+    var out = {};
+    if (!weights){
+      axes.forEach(function(a){ out[a.key] = 1 / axes.length; });
+      return out;
+    }
+    var sum = 0;
+    axes.forEach(function(a){ sum += weights[a.key]; });
+    axes.forEach(function(a){ out[a.key] = weights[a.key] / sum; });
+    return out;
+  }
+
+  function rowProblem(item, axes){
+    if (!isObject(item)) return '不是对象';
+    if (!nonEmptyString(item.name)) return 'name 必须是非空字符串';
+    for (var i = 0; i < axes.length; i++){
+      if (!isFiniteNumber(item[axes[i].key])) return axes[i].key + ' 必须是有限数字';
+    }
+    return '';
+  }
+
+  function buildModel(config){
+    validateConfig(config);
+    var axesCfg = resolveAxes(config);
+    var weights = normalizeWeights(axesCfg, config.weights);
+    var warnings = [];
+    var rows = [];
+    config.items.forEach(function(item, idx){
+      var problem = rowProblem(item, axesCfg);
+      if (problem){ warnings.push('items[' + idx + '] 已跳过：' + problem); return; }
+      rows.push({ index: idx, item: item });
+    });
+
+    var ranges = {};
+    axesCfg.forEach(function(a){
+      var min = Infinity, max = -Infinity;
+      rows.forEach(function(r){
+        var v = r.item[a.key];
+        if (v < min) min = v;
+        if (v > max) max = v;
+      });
+      if (!rows.length){ min = 0; max = 0; }
+      ranges[a.key] = { min: min, max: max };
+    });
+
+    var items = rows.map(function(r){
+      var raw = {}, score = {}, pos = [];
+      axesCfg.forEach(function(a){
+        var v = r.item[a.key];
+        var rg = ranges[a.key];
+        var s = rg.max === rg.min ? 50 : (a.better === 'low'
+          ? (rg.max - v) / (rg.max - rg.min) * 100
+          : (v - rg.min) / (rg.max - rg.min) * 100);
+        raw[a.key] = v;
+        score[a.key] = s;
+        pos.push((s / 100 - 0.5) * L);
+      });
+      var composite = 0;
+      axesCfg.forEach(function(a){ composite += weights[a.key] * score[a.key]; });
+      return {
+        name: r.item.name,
+        raw: raw,
+        score: score,
+        pos: pos,
+        composite: composite,
+        sourceIndex: r.index,
+      };
+    });
+
+    var cMin = Infinity, cMax = -Infinity;
+    items.forEach(function(it){
+      if (it.composite < cMin) cMin = it.composite;
+      if (it.composite > cMax) cMax = it.composite;
+    });
+    if (!items.length){ cMin = 0; cMax = 0; }
+
+    var order = items.map(function(_, i){ return i; });
+    order.sort(function(i, j){ return (items[j].composite - items[i].composite) || (i - j); });
+    order.forEach(function(itemIdx, pos){ items[itemIdx].rank = pos + 1; });
+
+    var axes = axesCfg.map(function(a){
+      return { key: a.key, label: a.label, unit: a.unit, better: a.better, color: a.color };
+    });
+
+    return {
+      title: config.title,
+      subtitle: config.subtitle || '',
+      note: config.note || '',
+      showLabels: config.showLabels || 'hover',
+      legendTop: config.legendTop || 6,
+      axes: axes,
+      weights: weights,
+      compositeRange: { min: cMin, max: cMax },
+      items: items,
+      warnings: warnings,
+    };
+  }
+
+  return {
+    validateConfig: validateConfig,
+    buildModel: buildModel,
+  };
+});
