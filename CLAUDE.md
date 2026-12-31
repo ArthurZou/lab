@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-Personal experiments/lab repo for comparison pages with different presentation forms. Currently: a reusable 3D cube comparison template (`shared/`) and its first instance `cube/index.html` — positioning LLMs on three axes: 推理 (reasoning, X), 成本 (cost, Y), 速度 (speed, Z).
+Personal experiments/lab repo for comparison pages with different presentation forms. Currently: a reusable 3D cube comparison template (`shared/`) with two instances — `cube/index.html` (示例数据) and `llm/index.html` (真实数据，Artificial Analysis 2026-12-31 snapshot) — positioning LLMs on three axes: 推理 (reasoning, X), 成本 (cost, Y), 速度 (speed, Z).
 
 ## Running
 

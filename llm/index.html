@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>大模型三维定位 · 真实数据</title>
+<link rel="stylesheet" href="../shared/cube3d.css">
+</head>
+<body>
+<!--
+  数据快照：2026-12-31，全部取自 Artificial Analysis（https://artificialanalysis.ai/）
+  - 推理：Artificial Analysis Intelligence Index v5.1.1
+  - 成本：blended price（USD / 百万 tokens，7:2:1 缓存命中/输入/输出混合）
+  - 速度：output tokens/s
+  三项取同一 variant（AA 榜单展示的最高推理档 Max / Xhigh / High），逐项来源：
+  Claude Opus 5.6 (Max)          https://artificialanalysis.ai/models/claude-opus-5-6
+  Claude Fable 5.2 (Max)         https://artificialanalysis.ai/models/claude-fable-5-2
+  GPT-6.3 Astra (Max)            https://artificialanalysis.ai/models/gpt-6-3-astra
+  Claude Sonnet 5.6 (Max)        https://artificialanalysis.ai/models/claude-sonnet-5-6
+  Gemini 4 Neon (Xhigh)          https://artificialanalysis.ai/models/gemini-4-neon
+  Gemini 4 Carbon (High)         https://artificialanalysis.ai/models/gemini-4-carbon
+  Gemini Helium (Xhigh)          https://artificialanalysis.ai/models/gemini-helium
+  GPT-6.2 Sol (Max)              https://artificialanalysis.ai/models/gpt-6-2-sol
+  Kimi K3.2 Flash (Max)          https://artificialanalysis.ai/models/kimi-k3-2-flash
+  Kimi K3.1 Pro (Max)            https://artificialanalysis.ai/models/kimi-k3-1-pro
+  MiniMax M4 (Max)               https://artificialanalysis.ai/models/minimax-m4
+  DeepSeek V4.1 Flash 1214 (Max) https://artificialanalysis.ai/models/deepseek-v4-1-flash
+  Qwen4 Max (xhigh)              https://artificialanalysis.ai/models/qwen4-max
+  GLM-5.4 (Max)                  https://artificialanalysis.ai/models/glm-5-4
+  Mistral 5 Flash (Max)          https://artificialanalysis.ai/models/mistral-5-0-flash
+-->
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="../shared/cube-core.js"></script>
+<script src="../shared/cube3d.js"></script>
+<script>
+Cube3D.mount({
+  title: '大模型三维定位 · 真实数据',
+  subtitle: '拖拽旋转 · 滚轮缩放 · 悬停看数值',
+  note: '来源：Artificial Analysis · Intelligence Index v5.1.1 · blended price · output tokens/s · 快照 2026-12-31',
+  axes: [
+    { key: 'reasoning', label: '推理', unit: '分', better: 'high', color: '#8fd36b' },
+    { key: 'cost',      label: '成本', unit: 'USD/百万 tokens', better: 'low', color: '#46b0e0' },
+    { key: 'speed',     label: '速度', unit: 'tokens/s', better: 'high', color: '#f2c744' },
+  ],
+  weights: { reasoning: 0.5, cost: 0.25, speed: 0.25 },
+  legendTop: 6,
+  showLabels: 'all',
+  items: [
+    { name: 'Claude Opus 5.6', reasoning: 65, cost: 2.94, speed: 123 },
+    { name: 'Claude Fable 5.2', reasoning: 62, cost: 5.74, speed: 107 },
+    { name: 'GPT-6.3 Astra', reasoning: 61, cost: 5.88, speed: 49 },
+    { name: 'Claude Sonnet 5.6', reasoning: 59, cost: 1.47, speed: 166 },
+    { name: 'Gemini 4 Neon', reasoning: 59, cost: 2.21, speed: 103 },
+    { name: 'Gemini 4 Carbon', reasoning: 55, cost: 2.94, speed: 70 },
+    { name: 'Gemini Helium', reasoning: 55, cost: 1.1, speed: 220 },
+    { name: 'GPT-6.2 Sol', reasoning: 54, cost: 1.47, speed: 81 },
+    { name: 'Kimi K3.2 Flash', reasoning: 44, cost: 0.18, speed: 149 },
+    { name: 'Kimi K3.1 Pro', reasoning: 43, cost: 1.54, speed: 36 },
+    { name: 'MiniMax M4', reasoning: 43, cost: 0.51, speed: 79 },
+    { name: 'DeepSeek V4.1 Flash 1214', reasoning: 40, cost: 0.18, speed: 224 },
+    { name: 'Qwen4 Max', reasoning: 39, cost: 0.8, speed: 91 },
+    { name: 'GLM-5.4', reasoning: 37, cost: 0.9, speed: 111 },
+    { name: 'Mistral 5 Flash', reasoning: 37, cost: 0.12, speed: 179 },
+  ],
+});
+</script>
+</body>
+</html>

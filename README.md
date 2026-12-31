@@ -4,7 +4,8 @@
 
 ## 现有页面
 
-- [`cube/index.html`](cube/index.html) — 大模型三维定位（推理 / 成本 / 速度），3D 立方体形式
+- [`cube/index.html`](cube/index.html) — 大模型三维定位（推理 / 成本 / 速度），3D 立方体形式，示例数据
+- [`llm/index.html`](llm/index.html) — 大模型三维定位 · 真实数据：前沿与国产/开源代表模型，来源 Artificial Analysis（2026-12-31 快照）
 
 ## 运行
 
