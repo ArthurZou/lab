@@ -134,6 +134,9 @@
       row.addEventListener('pointerleave', function(){
         if (legendHover === entry.index){ legendHover = -1; refreshHighlight(); }
       });
+      row.addEventListener('click', function(){
+        if (focusIndex === entry.index) exitFocus(); else enterFocus(entry.index);
+      });
     });
     var scaleBox = makeEl('div', 'scale', legend);
     var scaleBar = makeEl('div', 'scale-bar', scaleBox);
@@ -419,9 +422,12 @@
       resumeTimer = setTimeout(function(){ controls.autoRotate = true; }, 2500);
     });
     btnReset.onclick = function(){
+      targetTween = null;
+      focusIndex = -1;
       camera.position.set(CAM_HOME[0], CAM_HOME[1], CAM_HOME[2]);
       controls.target.set(0, 0, 0);
       controls.update();
+      refreshHighlight();
     };
 
     /* ===== 自适应 ===== */
@@ -431,9 +437,54 @@
       renderer.setSize(innerWidth, innerHeight);
     });
 
+    /* ===== 点击聚焦 ===== */
+    var targetTween = null;
+    function tweenTarget(x, y, z){
+      targetTween = { from: controls.target.clone(), to: new THREE.Vector3(x, y, z), start: performance.now(), dur: 400 };
+    }
+    function enterFocus(index){
+      focusIndex = index;
+      var p = meshes[index].position;
+      tweenTarget(p.x, p.y, p.z);
+      refreshHighlight();
+    }
+    function exitFocus(){
+      if (focusIndex === -1) return;
+      focusIndex = -1;
+      tweenTarget(0, 0, 0);
+      refreshHighlight();
+    }
+    window.addEventListener('keydown', function(e){
+      if (e.key === 'Escape') exitFocus();
+    });
+    var downState = null;
+    renderer.domElement.addEventListener('pointerdown', function(e){
+      downState = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId };
+    });
+    renderer.domElement.addEventListener('pointercancel', function(){ downState = null; });
+    renderer.domElement.addEventListener('pointerup', function(e){
+      if (!downState || downState.id !== e.pointerId) return;
+      var dx = e.clientX - downState.x, dy = e.clientY - downState.y;
+      var isClick = Math.sqrt(dx * dx + dy * dy) < 4 && performance.now() - downState.t < 300;
+      downState = null;
+      if (!isClick) return;
+      var hit = raycastAt(e.clientX, e.clientY);
+      if (hit !== -1){
+        if (focusIndex === hit) exitFocus(); else enterFocus(hit);
+      } else if (focusIndex !== -1){
+        exitFocus();
+      }
+    });
+
     /* ===== 渲染循环 ===== */
     (function animate(now){
       requestAnimationFrame(animate);
+      if (targetTween){
+        var t = Math.min(1, (now - targetTween.start) / targetTween.dur);
+        var e = 1 - Math.pow(1 - t, 3);
+        controls.target.lerpVectors(targetTween.from, targetTween.to, e);
+        if (t >= 1) targetTween = null;
+      }
       controls.update();
       applyStates(now);
       renderer.render(scene, camera);
