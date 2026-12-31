@@ -144,5 +144,16 @@ test('city 页：页面骨架引用与 cube 页一致（file:// 可打开）', f
   assert.deepStrictEqual(assets(cityHtml), assets(cubeHtml));
 });
 
+test('city 页：note 估算宽度不超过 HUD 可用宽度（1024 视口不与榜单重叠）', function(){
+  const cfg = loadPageConfig();
+  // 11px 字号近似：中文/全角 11px、空格 3px、其余 6px；1024 视口减去左 16px、榜单约 212px、右 16px 与 12px 间隙后约 768px 可用
+  let width = 0;
+  for (const ch of cfg.note){
+    const c = ch.codePointAt(0);
+    width += ((c > 0x2e80 && c < 0xffef) || c === 0x2014 || c === 0x2212 || c === 0xb7) ? 11 : (c === 0x20 ? 3 : 6);
+  }
+  assert.ok(width <= 760, 'note 估算宽度 ' + width + 'px 应 ≤ 760px，避免在 1024 宽视口伸入右上角榜单下方');
+});
+
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 if (failed) process.exit(1);
