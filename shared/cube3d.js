@@ -1,0 +1,309 @@
+(function(root){
+  'use strict';
+
+  var CUBE_L = 4, HALF = CUBE_L / 2;
+  var CAM_HOME = [6.2, 4.6, 7.2];
+
+  function makeEl(tag, className, parent){
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (parent) parent.appendChild(node);
+    return node;
+  }
+
+  function showOverlay(title, detail){
+    var ov = document.querySelector('.cube-overlay');
+    if (!ov) ov = makeEl('div', 'cube-overlay', document.body);
+    ov.innerHTML = '';
+    var h = makeEl('div', 'cube-overlay-title', ov);
+    h.textContent = title;
+    if (detail){
+      var p = makeEl('div', 'cube-overlay-detail', ov);
+      p.textContent = detail;
+    }
+  }
+
+  function makeTextSprite(text, opts){
+    opts = opts || {};
+    var fontPx = opts.fontPx || 48;
+    var color = opts.color || '#ffffff';
+    var weight = opts.bold === false ? '' : 'bold ';
+    var font = weight + fontPx + 'px "PingFang SC","Microsoft YaHei",sans-serif';
+    var cv = document.createElement('canvas');
+    var ctx = cv.getContext('2d');
+    ctx.font = font;
+    var w = Math.ceil(ctx.measureText(text).width) + 24;
+    var h = Math.ceil(fontPx * 1.4);
+    cv.width = w; cv.height = h;
+    ctx = cv.getContext('2d');
+    ctx.font = font;
+    ctx.fillStyle = color;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, w / 2, h / 2);
+    var tex = new THREE.CanvasTexture(cv);
+    tex.minFilter = THREE.LinearFilter;
+    var mat = new THREE.SpriteMaterial({map: tex, transparent: true, depthTest: false, depthWrite: false});
+    var sp = new THREE.Sprite(mat);
+    var worldH = opts.height || 0.42;
+    sp.scale.set(worldH * w / h, worldH, 1);
+    return sp;
+  }
+
+  function makeHaloTexture(){
+    var cv = document.createElement('canvas');
+    cv.width = 128; cv.height = 128;
+    var ctx = cv.getContext('2d');
+    var g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+    g.addColorStop(0, 'rgba(255,255,255,0.9)');
+    g.addColorStop(0.35, 'rgba(255,255,255,0.32)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 128, 128);
+    return new THREE.CanvasTexture(cv);
+  }
+
+  function mount(config){
+    if (!root.THREE || !root.THREE.OrbitControls){
+      showOverlay('Three.js 加载失败', '请检查网络（需从 CDN 加载 Three.js r128）');
+      return;
+    }
+    var model;
+    try {
+      model = root.CubeCore.buildModel(config);
+    } catch (err) {
+      showOverlay('配置错误', err && err.message ? err.message : String(err));
+      return;
+    }
+    if (model.warnings.length) model.warnings.forEach(function(w){ console.warn(w); });
+    if (!model.items.length){
+      showOverlay('暂无可比较的数据', '请检查 items 中是否有有效的数值行');
+      return;
+    }
+    start(model);
+  }
+
+  function start(model){
+    var reducedMotion = !!(root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+    /* ===== HUD ===== */
+    var hud = makeEl('div', 'hud', document.body);
+    makeEl('b', null, hud).textContent = model.title;
+    if (model.subtitle){
+      makeEl('br', null, hud);
+      makeEl('span', 'sub', hud).textContent = model.subtitle;
+    }
+    if (model.note){
+      makeEl('br', null, hud);
+      makeEl('span', 'note', hud).textContent = model.note;
+    }
+
+    /* ===== 图例 ===== */
+    var legend = makeEl('div', 'legend', document.body);
+    var rowsBox = makeEl('div', 'legend-rows', legend);
+    var ranked = model.items.map(function(it, i){ return { item: it, index: i }; });
+    ranked.sort(function(a, b){ return a.item.rank - b.item.rank; });
+    var topRows = ranked.slice(0, Math.min(model.legendTop, ranked.length));
+    var rowEls = new Array(model.items.length);
+    topRows.forEach(function(entry){
+      var row = makeEl('div', 'row', rowsBox);
+      row.dataset.index = String(entry.index);
+      makeEl('span', 'nm', row).textContent = entry.item.rank + '. ' + entry.item.name;
+      makeEl('span', 'rk', row).textContent = entry.item.composite.toFixed(1);
+      rowEls[entry.index] = row;
+    });
+    var scaleBox = makeEl('div', 'scale', legend);
+    var scaleBar = makeEl('div', 'scale-bar', scaleBox);
+    scaleBar.style.background = 'linear-gradient(90deg,' + root.CubeCore.STOPS.map(function(c){
+      return 'rgb(' + c.join(',') + ')';
+    }).join(',') + ')';
+    var scaleNum = makeEl('div', 'scale-num', scaleBox);
+    makeEl('span', null, scaleNum).textContent = model.compositeRange.min.toFixed(1);
+    makeEl('span', null, scaleNum).textContent = model.compositeRange.max.toFixed(1);
+    makeEl('div', 'scale-cap', scaleBox).textContent = '综合分 · 球体颜色与大小';
+    var legendToggle = makeEl('button', 'legend-toggle', legend);
+    var collapsed = window.innerWidth <= 720;
+    if (collapsed) legend.classList.add('collapsed');
+    function syncToggleText(){ legendToggle.textContent = collapsed ? '展开全部' : '收起'; }
+    syncToggleText();
+    legendToggle.addEventListener('click', function(){
+      collapsed = !collapsed;
+      legend.classList.toggle('collapsed', collapsed);
+      syncToggleText();
+    });
+
+    /* ===== 工具栏与 tooltip 容器 ===== */
+    var barBox = makeEl('div', 'bar', document.body);
+    var btnAuto = makeEl('button', null, barBox);
+    var btnReset = makeEl('button', null, barBox);
+    var tip = makeEl('div', null, document.body);
+    tip.id = 'tip';
+
+    /* ===== THREE 场景 ===== */
+    var scene = new THREE.Scene();
+    var camera = new THREE.PerspectiveCamera(48, innerWidth / innerHeight, 0.1, 200);
+    camera.position.set(CAM_HOME[0], CAM_HOME[1], CAM_HOME[2]);
+    var renderer = new THREE.WebGLRenderer({antialias: true, alpha: true});
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.setClearColor(0x000000, 0);
+    document.body.insertBefore(renderer.domElement, document.body.firstChild);
+
+    var controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.autoRotateSpeed = 1.1;
+    controls.minDistance = 4;
+    controls.maxDistance = 22;
+
+    /* 线框 */
+    scene.add(new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(CUBE_L, CUBE_L, CUBE_L)),
+      new THREE.LineBasicMaterial({color: 0x39445a})
+    ));
+
+    /* 背面参考网格（x / y / z = -2 三个面，4×4 格） */
+    var gridPos = [];
+    [-1, 0, 1].forEach(function(t){
+      gridPos.push(-HALF, -HALF, t, -HALF, HALF, t);
+      gridPos.push(-HALF, t, -HALF, -HALF, t, HALF);
+      gridPos.push(-HALF, -HALF, t, HALF, -HALF, t);
+      gridPos.push(t, -HALF, -HALF, t, -HALF, HALF);
+      gridPos.push(-HALF, t, -HALF, HALF, t, -HALF);
+      gridPos.push(t, -HALF, -HALF, t, HALF, -HALF);
+    });
+    var gridGeo = new THREE.BufferGeometry();
+    gridGeo.setAttribute('position', new THREE.Float32BufferAttribute(gridPos, 3));
+    scene.add(new THREE.LineSegments(gridGeo, new THREE.LineBasicMaterial({color: 0x1a2333, transparent: true, opacity: 0.9})));
+
+    /* 刻度：score 0 在 -HALF 端，100 在 +HALF 端 */
+    var tickMarkPos = [];
+    function axisTickEdge(ai, u){
+      if (ai === 0) return { p: new THREE.Vector3(-HALF + u * CUBE_L, -HALF, HALF), dir: new THREE.Vector3(0, -1, 0) };
+      if (ai === 1) return { p: new THREE.Vector3(-HALF, -HALF + u * CUBE_L, HALF), dir: new THREE.Vector3(-1, 0, 0) };
+      return { p: new THREE.Vector3(-HALF, -HALF, -HALF + u * CUBE_L), dir: new THREE.Vector3(-1, -1, 0).normalize() };
+    }
+    model.axes.forEach(function(axis, ai){
+      axis.ticks.forEach(function(tk){
+        var e = axisTickEdge(ai, tk.score / 100);
+        var q = e.p.clone().addScaledVector(e.dir, 0.14);
+        tickMarkPos.push(e.p.x, e.p.y, e.p.z, q.x, q.y, q.z);
+        var sp = makeTextSprite(tk.text, {color: '#8b97aa', bold: false, height: 0.26, fontPx: 40});
+        sp.position.copy(e.p).addScaledVector(e.dir, 0.42);
+        scene.add(sp);
+      });
+    });
+    var tickGeo = new THREE.BufferGeometry();
+    tickGeo.setAttribute('position', new THREE.Float32BufferAttribute(tickMarkPos, 3));
+    scene.add(new THREE.LineSegments(tickGeo, new THREE.LineBasicMaterial({color: 0x4a5870})));
+
+    /* 轴标签：+X / +Y / +Z 外侧，顺序与坐标映射一致 */
+    var axisLabelPos = [
+      new THREE.Vector3(HALF + 0.9, 0, 0),
+      new THREE.Vector3(0, HALF + 0.9, 0),
+      new THREE.Vector3(0, 0, HALF + 0.9),
+    ];
+    model.axes.forEach(function(axis, ai){
+      var main = makeTextSprite(axis.label, {color: axis.color, bold: true, height: 0.5, fontPx: 64});
+      main.position.copy(axisLabelPos[ai]).add(new THREE.Vector3(0, 0.24, 0));
+      scene.add(main);
+      var sub = makeTextSprite(axis.subText, {color: '#9aa6b8', bold: false, height: 0.24, fontPx: 36});
+      sub.position.copy(axisLabelPos[ai]).add(new THREE.Vector3(0, -0.2, 0));
+      scene.add(sub);
+    });
+
+    /* 数据点：球体 + 光晕 + 名称精灵 */
+    var haloTexture = makeHaloTexture();
+    var meshes = [], halos = [], nameSprites = [];
+    model.items.forEach(function(it, i){
+      var color = new THREE.Color(it.color);
+      var mesh = new THREE.Mesh(
+        new THREE.SphereGeometry(it.radius, 24, 24),
+        new THREE.MeshBasicMaterial({color: color, transparent: true, opacity: 0.92})
+      );
+      mesh.position.set(it.pos[0], it.pos[1], it.pos[2]);
+      mesh.userData = { index: i };
+      scene.add(mesh);
+      meshes.push(mesh);
+
+      var halo = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: haloTexture, color: color.clone(), transparent: true,
+        blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.55,
+      }));
+      halo.userData.baseScale = it.radius * 5;
+      halo.position.copy(mesh.position);
+      scene.add(halo);
+      halos.push(halo);
+
+      var nameSp = makeTextSprite(it.name, {color: '#e8edf5', bold: true, height: 0.28, fontPx: 40});
+      nameSp.position.set(it.pos[0], it.pos[1] + it.radius + 0.25, it.pos[2]);
+      nameSp.visible = model.showLabels === 'all';
+      scene.add(nameSp);
+      nameSprites.push(nameSp);
+    });
+
+    /* ===== 入场动画 ===== */
+    var animStart = performance.now();
+    function easeOutBack(t){
+      var c1 = 1.70158, c3 = c1 + 1, x = t - 1;
+      return 1 + c3 * x * x * x + c1 * x * x;
+    }
+    function animScale(i, now){
+      if (reducedMotion) return 1;
+      var t = (now - animStart - i * 40) / 500;
+      if (t <= 0) return 0;
+      if (t >= 1) return 1;
+      return Math.max(0, easeOutBack(t));
+    }
+
+    /* ===== 工具栏与自转 ===== */
+    var userPaused = reducedMotion;
+    var resumeTimer = null;
+    controls.autoRotate = !userPaused;
+    function syncAutoButton(){ btnAuto.textContent = userPaused ? '开启自转' : '暂停自转'; }
+    syncAutoButton();
+    btnReset.textContent = '复位视角';
+    btnAuto.onclick = function(){
+      userPaused = !userPaused;
+      controls.autoRotate = !userPaused;
+      syncAutoButton();
+    };
+    controls.addEventListener('start', function(){
+      controls.autoRotate = false;
+      clearTimeout(resumeTimer);
+    });
+    controls.addEventListener('end', function(){
+      if (userPaused) return;
+      clearTimeout(resumeTimer);
+      resumeTimer = setTimeout(function(){ controls.autoRotate = true; }, 2500);
+    });
+    btnReset.onclick = function(){
+      camera.position.set(CAM_HOME[0], CAM_HOME[1], CAM_HOME[2]);
+      controls.target.set(0, 0, 0);
+      controls.update();
+    };
+
+    /* ===== 自适应 ===== */
+    addEventListener('resize', function(){
+      camera.aspect = innerWidth / innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(innerWidth, innerHeight);
+    });
+
+    /* ===== 渲染循环 ===== */
+    (function animate(now){
+      requestAnimationFrame(animate);
+      for (var i = 0; i < meshes.length; i++){
+        var k = animScale(i, now);
+        meshes[i].scale.setScalar(k);
+        halos[i].scale.setScalar(halos[i].userData.baseScale * k);
+        halos[i].visible = k > 0;
+        nameSprites[i].visible = model.showLabels === 'all' && k > 0.5;
+      }
+      controls.update();
+      renderer.render(scene, camera);
+    })(performance.now());
+  }
+
+  root.Cube3D = { mount: mount };
+})(typeof self !== 'undefined' ? self : this);
