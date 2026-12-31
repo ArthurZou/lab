@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>国内大厂三维定位 · 工作强度/福利待遇/公司氛围</title>
+<link rel="stylesheet" href="../shared/cube3d.css">
+</head>
+<body>
+<!--
+  国内大厂三维定位 · 主观估算数据
+  快照：2026-12-31
+  说明：三个维度均为 0–100 主观分，非官方数据，仅用于 offer 比较参考。
+  评分基于公开报道、上市公司财报与员工社区口碑（脉脉 / 看准网 / 知乎 / 小红书等）整理：
+  - 工作强度（越低越好）：下班时间、加班时长、周末/大小周、on-call、节奏压力
+  - 福利待遇（越高越好）：薪资总包竞争力 + 食堂/房补/公积金/假期/体检等非现金福利
+  - 公司氛围（越高越好）：PUA 与内卷文化、官僚程度、管理风格、自由度与心理安全感
+  立方体各轴按这 18 家的实际最低/最高分拉伸，刻度数字即上述主观分。
+-->
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="../shared/cube-core.js"></script>
+<script src="../shared/cube3d.js"></script>
+<script>
+Cube3D.mount({
+  title: '国内大厂三维定位',
+  subtitle: '拖拽旋转 · 滚轮缩放 · 悬停看数值',
+  note: '主观估算：基于公开报道、财报与员工口碑整理，非官方数据，仅供参考 · 快照 2026-12-31',
+  axes: [
+    { key: 'intensity',  label: '工作强度', unit: '分', better: 'low',  color: '#8fd36b' },
+    { key: 'benefits',   label: '福利待遇', unit: '分', better: 'high', color: '#46b0e0' },
+    { key: 'atmosphere', label: '公司氛围', unit: '分', better: 'high', color: '#f2c744' },
+  ],
+  weights: { intensity: 1, benefits: 1, atmosphere: 1 },
+  showLabels: 'all',
+  items: [
+    { name: '字节',   intensity: 90,  benefits: 92, atmosphere: 64 },
+    { name: '腾讯',   intensity: 70,  benefits: 94, atmosphere: 72 },
+    { name: '阿里',   intensity: 84,  benefits: 82, atmosphere: 50 },
+    { name: '蚂蚁',   intensity: 80,  benefits: 84, atmosphere: 58 },
+    { name: '美团',   intensity: 86,  benefits: 74, atmosphere: 56 },
+    { name: '拼多多', intensity: 100, benefits: 96, atmosphere: 24 },
+    { name: '京东',   intensity: 82,  benefits: 66, atmosphere: 46 },
+    { name: '百度',   intensity: 60,  benefits: 68, atmosphere: 66 },
+    { name: '快手',   intensity: 80,  benefits: 78, atmosphere: 58 },
+    { name: '网易',   intensity: 56,  benefits: 80, atmosphere: 80 },
+    { name: '滴滴',   intensity: 72,  benefits: 72, atmosphere: 68 },
+    { name: '小红书', intensity: 84,  benefits: 80, atmosphere: 64 },
+    { name: 'B站',    intensity: 62,  benefits: 60, atmosphere: 80 },
+    { name: '携程',   intensity: 40,  benefits: 70, atmosphere: 84 },
+    { name: '米哈游', intensity: 76,  benefits: 90, atmosphere: 70 },
+    { name: 'SHEIN',  intensity: 92,  benefits: 80, atmosphere: 40 },
+    { name: '华为',   intensity: 94,  benefits: 90, atmosphere: 36 },
+    { name: '大疆',   intensity: 88,  benefits: 80, atmosphere: 52 },
+  ],
+});
+</script>
+</body>
+</html>
