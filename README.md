@@ -6,6 +6,7 @@
 
 - [`cube/index.html`](cube/index.html) — 大模型三维定位（推理 / 成本 / 速度），3D 立方体形式，示例数据
 - [`llm/index.html`](llm/index.html) — 大模型三维定位 · 真实数据：前沿与国产/开源代表模型，来源 Artificial Analysis（2026-12-31 快照）
+- [`company/index.html`](company/index.html) — 国内大厂三维定位：工作强度 / 福利待遇 / 公司氛围，18 家互联网与科技公司，0–100 主观估算分（基于公开信息整理，仅供参考，2026-12-31 快照）
 - [`city/index.html`](city/index.html) — 自由职业落脚城市三维定位：生活成本 / 气候和自然环境 / 美食，18 座城市等权综合分；生活成本取 2025-12 住宅平均租金，气候和自然环境与美食为 0–100 主观合成（2026-12-31 快照）
 
 ## 运行
@@ -20,6 +21,7 @@ python -m http.server
 
 ```sh
 node tests/cube-core.test.js
+node tests/company-page.test.js
 node tests/city-page.test.js
 ```
 
